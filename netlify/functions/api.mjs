@@ -25,8 +25,8 @@ export default async function handler(req,context){
  const url=new URL(req.url), action=url.searchParams.get('action')||'me', method=req.method;
  if(!['GET','POST'].includes(method))fail(405,'פעולה לא נתמכת');
  if(method==='POST'&&req.headers.get('origin')!==url.origin)fail(403,'מקור בקשה לא מורשה');
- const sql=neon(getConnectionString());
- if(action==='health'&&method==='GET'){await sql`SELECT 1 FROM users LIMIT 1`;return json({database:true})}
+ const sql=neon(await getConnectionString());
+ if(action==='health'&&method==='GET'){const [r]=await sql`SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users','sessions','documents','summaries','quizzes','questions','answers','usage_limits')`;if(r.count!==8)fail(503,'מיגרציות מסד הנתונים טרם הושלמו');return json({database:true,tables:8})}
  const session=(req.headers.get('cookie')||'').match(/(?:^|;\s*)sm_session=([a-f0-9]{64})(?:;|$)/)?.[1];
  const [user]=session?await sql`SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=${digest(session)} AND s.expires_at>now()`:[];
  if(action==='me'&&method==='GET')return json({user:user||null});
@@ -38,7 +38,7 @@ export default async function handler(req,context){
   if(!b||typeof b!=='object'||Array.isArray(b))fail(400,'בקשה לא תקינה');
  }
  if(['register','login'].includes(action)&&method==='POST'){
-  await limit(sql,'auth-ip:'+digest(context.ip||'unknown'),900,30);
+  await limit(sql,'auth-ip:'+digest(context?.ip||'unknown'),900,30);
   const email=typeof b.email==='string'?b.email.trim().toLowerCase():'', p=b.password;
   if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof p!=='string'||p.length<10||p.length>128)fail(400,'יש להזין דוא״ל תקין וסיסמה באורך 10–128 תווים');
   await limit(sql,'auth-email:'+digest(email),900,10);
@@ -63,7 +63,7 @@ export default async function handler(req,context){
  if(!user)fail(401,'יש להתחבר תחילה');
  const uid=user.id;
  const owned=async id=>{if(!uuid(id))fail(400,'מזהה לא תקין');const [d]=await sql`SELECT * FROM documents WHERE id=${id} AND user_id=${uid}`;if(!d)fail(404,'מסמך לא נמצא');return d};
- const store=()=>getStore({name:'studymate-documents-'+(process.env.CONTEXT||'dev'),consistency:'strong'});
+ const store=()=>getStore({name:'studymate-documents-'+(process.env.CONTEXT||'dev')+'-'+(process.env.REVIEW_ID||process.env.BRANCH||'default'),consistency:'strong'});
  if(action==='list'&&method==='GET'){
   const docs=await sql`SELECT id,name,filename,bytes,created_at,length(body) AS chars FROM documents WHERE user_id=${uid} ORDER BY created_at DESC`;
   const scores=await sql`SELECT q.id,q.title AS doc,q.grade,q.submitted_at AS date,(SELECT count(*)::int FROM questions WHERE quiz_id=q.id) AS total FROM quizzes q WHERE q.user_id=${uid} AND q.submitted_at IS NOT NULL ORDER BY q.submitted_at DESC`;
