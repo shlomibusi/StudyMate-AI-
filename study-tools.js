@@ -35,7 +35,7 @@ async function drawTools(){
  }else{
  panel.innerHTML='<div class="toolbar generation-toolbar"><label>חומר לימודי<select id="openDoc" class="field select"></select></label><label>רמת קושי <select id="stDifficulty" class="field"><option value="easy">קל</option><option value="hard">קשה</option></select></label><label>מספר שאלות <select id="stCount" class="field"><option value="5">5 שאלות</option><option value="10" selected>10 שאלות</option><option value="20">20 שאלות</option></select></label><button class="primary" id="stOpen">יצירת מבחן</button></div><div id="stOpenArea" class="empty">בחר סיכום ולחץ על יצירת מבחן.</div>';syncDocs();
  $('#stOpen').onclick=run(async()=>{const id=activeDoc().value,q=await st('open',{count:Number($('#stCount').value),difficulty:$('#stDifficulty').value});openId=q.id;$('#stOpenArea').className='';$('#stOpenArea').innerHTML='<form id="stOpenForm">'+q.questions.map((x,i)=>'<div class="question"><h3>'+esc(x)+'</h3><textarea required maxlength="4000" class="field" style="min-height:100px" placeholder="כתוב את התשובה שלך כאן..." name="a'+i+'"></textarea></div>').join('')+'<button class="primary">הגשה</button></form>';$('#stOpenForm').onsubmit=run(async e=>{e.preventDefault();const form=e.target,btn=form.querySelector('button');if(btn.disabled)return;btn.disabled=true;try{const result=await st('openGrade',{id,item:q.id,answers:[...new FormData(form).values()]});$('#stOpenArea').innerHTML='<h2>ציון: '+result.grade+'</h2>'+result.feedback.map((x,i)=>'<div class="feedback">שאלה '+(i+1)+': '+x.score+'% — '+esc(x.explanation)+'</div>').join('')}finally{btn.disabled=false}})});
- const h=await st('openList');if(mode==='open')panel.insertAdjacentHTML('beforeend','<h3>מבחנים קודמים</h3>'+h.items.filter(x=>x.document_id===activeDoc().value).map(x=>'<div class="feedback">'+x.payload.questions.map(esc).join(' • ')+'</div>').join(''));
+
  }
 }
 document.addEventListener('click',run(async e=>{const t=e.target.closest('[data-tool]');if(t){panel=$('#stPanel');mode=t.dataset.tool;await drawTools()}else if(e.target.closest('[data-go="studyTools"]')){panel=$('#stPanel');mode='chat';await drawTools()}}));
@@ -58,6 +58,7 @@ document.addEventListener('click',run(async e=>{
 }));
 
 function practiceType(open){
+ $('#chooseClosed').setAttribute('aria-pressed',String(!open));$('#chooseOpen').setAttribute('aria-pressed',String(open));
  $('#openPractice').classList.toggle('hidden',!open);
  $('#practice .card > .generation-toolbar').classList.toggle('hidden',open);
  $('#quizArea').classList.toggle('hidden',open);
