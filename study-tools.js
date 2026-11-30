@@ -49,3 +49,9 @@ panel.addEventListener('click',run(async e=>{
  if(rename){const name=prompt('שם הקורס החדש');if(name?.trim()){await st('courseRename',{course:rename.dataset.renameCourse,name});await drawTools()}}
  if(del&&confirm('למחוק את הקורס? המסמכים יישארו בספרייה.')){await st('courseDelete',{course:del.dataset.deleteCourse});await drawTools()}
 }));
+
+document.addEventListener('click',run(async e=>{
+ const t=e.target.closest('[data-chat-doc]');
+ if(!t)return;
+ mode='chat';go('studyTools');syncDocs();$('#stDoc').value=t.dataset.chatDoc;await drawTools();
+}));
