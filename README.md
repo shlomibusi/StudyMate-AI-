@@ -1,15 +1,13 @@
-# StudyMate AI – Live
+# StudyMate AI
 
-אפליקציית סטודנטים בעברית: העלאת PDF/TXT, סיכום AI, יצירת מבחן AI, בדיקת תשובות וציונים מקומיים.
+מערכת למידה בעברית: Netlify Functions, Neon PostgreSQL, Netlify Blobs, OpenAI.
 
-## פריסה
-1. העלה את **כל התיקייה** למאגר GitHub חדש.
-2. ב-Netlify בחר Add new project > Import an existing project > GitHub.
-3. Build command: ריק. Publish directory: `.`. Functions directory: `netlify/functions` (מוגדר בקובץ netlify.toml).
-4. Site configuration > Environment variables > Add variable: `OPENAI_API_KEY` = המפתח שלך. Scope: Functions או All scopes.
-5. Deploy / Trigger deploy מחדש.
-6. העלה חומר לימודי ובדוק סיכום ומבחן.
+## Setup
+1. Create a Neon PostgreSQL database (use a separate test database for Deploy Previews).
+2. Set DATABASE_URL in Netlify environment variables for Functions, with distinct values for Production and Deploy Previews. Set OPENAI_API_KEY for Functions; optionally OPENAI_MODEL (default gpt-4o-mini). Never commit secrets.
+3. With Node 22, run `npm install`, `npm test`, `npm run build`. Run `npm run migrate` with DATABASE_URL set to the intended database in your local environment. Repeat for each database. Do not use production credentials for previews.
+4. Netlify uses netlify.toml to build and publish dist. Blobs are accessed through Functions. Verify `/.netlify/functions/api?action=health` returns database:true.
+5. In Deploy Preview, register two test users, upload a UTF-8 TXT or text PDF (up to 4MB), generate a summary and quiz, submit answers, refresh and log in again, check persistence and verify that the second user cannot read or delete the first user's files. Test logout and invalid requests. AI requests may incur charges.
 
-**חשוב:** פריסה באמצעות Netlify Drop לא תמיד כוללת בניית/פריסת Functions. מומלץ להשתמש ב-GitHub.
-
-ציונים ומסמכים נשמרים רק ב-localStorage בדפדפן. אין חשבונות או סנכרון בין מכשירים. PDF סרוק אינו נתמך ללא OCR. שליחת סיכומים ל-API כרוכה בעיבוד אצל ספק AI ובעלות אפשרית. אל תעלה חומר רגיש ללא הרשאה. אין להוסיף מפתח API לקוד או ל-GitHub.
+## Limitations
+No OCR, email verification, password recovery, or migration of existing browser-local records yet. Do not use sensitive documents. Registration is open; rate limits are applied by the server. Unit tests do not replace live integration tests. Review before merging.
