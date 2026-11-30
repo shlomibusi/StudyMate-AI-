@@ -15,7 +15,7 @@ async function limit(sql,scope,seconds,max){
  if(r.hits>max)fail(429,'חרגת ממגבלת השימוש. נסה שוב מאוחר יותר.');
 }
 async function ai(action,text,settings){
- const task=action==='summary'?'החזר JSON עם summary כמחרוזת בעברית. '+({short:'סיכום תמציתי, יעד של כ-500 מילים',medium:'סיכום מפורט, יעד של כ-2000 מילים',long:'סיכום לימודי מקיף ומעמיק, שאף ל-5000 מילים כאשר המקור מספיק עשיר. כסה את כל הנושאים המרכזיים לפי סדר הגיוני, עם כותרות ותתי כותרות, הגדרות, הסברים מפורטים, קשרים בין מושגים, דוגמאות מהמקור ונקודות למבחן. אל תמציא מידע ואל תחזור על תוכן רק כדי להאריך.'}[settings.length]) : 'החזר JSON עם questions: בדיוק '+settings.count+' שאלות שונות, כל אחת עם question, options (4 מחרוזות שונות), correct (אינדקס 0-3), explanation קצר בעברית. '+(settings.difficulty==='hard'?'שאלות קשות של הבנה, יישום והסקה':'שאלות קלות של ידע והבנה בסיסית');
+ const task=action==='summary'?'החזר JSON עם summary כמחרוזת בעברית. '+({short:'סיכום תמציתי, יעד של 500–800 מילים',medium:'סיכום מפורט, יעד של 2000–3000 מילים',long:'סיכום לימודי מקיף ומעמיק, שאף ל-5000–10000 מילים כאשר המקור מספיק עשיר. כסה את כל הנושאים המרכזיים לפי סדר הגיוני, עם כותרות ותתי כותרות, הגדרות, הסברים מפורטים, קשרים בין מושגים, דוגמאות מהמקור ונקודות למבחן. אל תמציא מידע ואל תחזור על תוכן רק כדי להאריך.'}[settings.length]) : 'החזר JSON עם questions: בדיוק '+settings.count+' שאלות שונות, כל אחת עם question, options (4 מחרוזות שונות), correct (אינדקס 0-3), explanation קצר בעברית. '+(settings.difficulty==='hard'?'שאלות קשות של הבנה, יישום והסקה':'שאלות קלות של ידע והבנה בסיסית');
  if((process.env.AI_PROVIDER||'gemini')==='gemini'){
  const key=process.env.GEMINI_API_KEY;
  if(!key)fail(503,'מפתח Gemini טרם הוגדר');
@@ -153,7 +153,7 @@ export default async function handler(req,context){
   if(!['short','medium','long'].includes(settings.length)||!['easy','hard'].includes(settings.difficulty)||![5,10,20].includes(settings.count))fail(400,'אפשרויות יצירה לא תקינות');
   const data=await ai(action,d.body,settings);
   if(action==='summary'){
-   if(typeof data.summary!=='string'||!data.summary.trim()||data.summary.length>100000)fail(502,'סיכום לא תקין');
+   if(typeof data.summary!=='string'||!data.summary.trim()||data.summary.length>180000)fail(502,'סיכום לא תקין');
    await sql`INSERT INTO summaries(document_id,body) VALUES (${d.id},${data.summary}) ON CONFLICT(document_id) DO UPDATE SET body=EXCLUDED.body`;
    return json({summary:data.summary});
   }
