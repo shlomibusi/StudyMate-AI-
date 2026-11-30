@@ -108,6 +108,8 @@ export default async function handler(req,context){
 
  if(action==='studyTools'&&method==='POST'){
   const kind=b.kind;
+  if(kind==='chatClear'){const d=await owned(b.id);await sql`DELETE FROM study_items WHERE user_id=${uid} AND document_id=${d.id} AND kind='chat'`;return json({ok:true})}
+  if(kind==='chatList'){const d=await owned(b.id);return json({items:await sql`SELECT id,document_id,payload,created_at FROM study_items WHERE user_id=${uid} AND document_id=${d.id} AND kind='chat' ORDER BY created_at DESC LIMIT 100`})}
   if(kind==='courseCreate'){
    const name=typeof b.name==='string'?b.name.trim():'';
    if(!name||name.length>120)fail(400,'שם קורס לא תקין');
@@ -146,7 +148,7 @@ export default async function handler(req,context){
    if(typeof b.question!=='string'||!b.question.trim()||b.question.length>2000)fail(400,'שאלה לא תקינה');
    const history=await sql`SELECT payload FROM study_items WHERE user_id=${uid} AND document_id=${d.id} AND kind='chat' ORDER BY created_at DESC LIMIT 5`;
    input=JSON.stringify({material:d.body,history:history.reverse().map(x=>x.payload),question:b.question});
-   task='ענה לשאלה מתוך החומר. החזר JSON עם answer כמחרוזת; אם אין תשובה במקור ציין זאת.';
+   task='ענה לשאלה מתוך החומר בלבד, בעברית ברורה ומפורטת. השתמש בהיסטוריה להבנת שאלות המשך בלבד ולא כמקור עובדתי. החזר JSON עם answer כמחרוזת; אם אין תשובה במקור ציין זאת. כשאפשר הבא ציטוט קצר מהחומר, אל תמציא מספרי עמודים.';
   }else if(kind==='plan'){
    const days=Math.ceil((Date.parse(b.date+'T23:59:59Z')-Date.now())/86400000);
    if(!/^\d{4}-\d{2}-\d{2}$/.test(b.date)||!Number.isFinite(days)||days<1||days>60||!Number.isInteger(b.minutes)||b.minutes<15||b.minutes>240)fail(400,'בחר תאריך עד 60 ימים וזמן 15–240 דקות');
