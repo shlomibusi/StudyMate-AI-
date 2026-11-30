@@ -1,3 +1,4 @@
+import {getConnectionString} from '@netlify/database';
 import {neon} from '@neondatabase/serverless';
 import {getStore} from '@netlify/blobs';
 import {randomUUID} from 'node:crypto';
@@ -24,8 +25,7 @@ export default async function handler(req,context){
  const url=new URL(req.url), action=url.searchParams.get('action')||'me', method=req.method;
  if(!['GET','POST'].includes(method))fail(405,'פעולה לא נתמכת');
  if(method==='POST'&&req.headers.get('origin')!==url.origin)fail(403,'מקור בקשה לא מורשה');
- if(!process.env.DATABASE_URL)fail(503,'מסד הנתונים עדיין לא הוגדר');
- const sql=neon(process.env.DATABASE_URL);
+ const sql=neon(getConnectionString());
  if(action==='health'&&method==='GET'){await sql`SELECT 1 FROM users LIMIT 1`;return json({database:true})}
  const session=(req.headers.get('cookie')||'').match(/(?:^|;\s*)sm_session=([a-f0-9]{64})(?:;|$)/)?.[1];
  const [user]=session?await sql`SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=${digest(session)} AND s.expires_at>now()`:[];
