@@ -41,9 +41,13 @@ async function drawTools(){
 document.addEventListener('click',run(async e=>{const t=e.target.closest('[data-tool]');if(t){panel=$('#stPanel');mode=t.dataset.tool;await drawTools()}else if(e.target.closest('[data-go="studyTools"]')){panel=$('#stPanel');mode='chat';await drawTools()}}));
 $('#stDoc').onchange=run(drawTools);
 panel.addEventListener('change',run(async e=>{const t=e.target;if(t.dataset.plan){await st('planToggle',{item:t.dataset.plan,index:Number(t.dataset.index),done:t.checked})}if(t.dataset.assign){await st('courseAssign',{id:t.dataset.assign,course:t.value||null});await drawTools()}}));
-async function savedSummary(){const id=$('#summarySelect').value;if(!id)throw Error('בחר מסמך');const d=await api('document',undefined,id);if(!d.summary)throw Error('יש ליצור סיכום תחילה');return d}
-$('#exportWord').onclick=run(async()=>{const d=await savedSummary();const html='<!doctype html><html dir="rtl" lang="he"><meta charset="utf-8"><body style="font-family:Arial;direction:rtl"><h1>'+esc(d.name)+'</h1><div>'+esc(d.summary).replace(/\n/g,'<br>')+'</div></body></html>';const u=URL.createObjectURL(new Blob(['\ufeff',html],{type:'application/msword'}));const a=document.createElement('a');a.href=u;a.download=d.name+'.doc';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)});
-$('#exportPdf').onclick=run(async()=>{const d=await savedSummary();summary(d.summary);window.print()});
+async function savedSummary(id=$('#summarySelect').value){if(!id)throw Error('בחר מסמך');const d=await api('document',undefined,id);if(!d.summary)throw Error('יש ליצור סיכום תחילה בעמוד סיכום החומר');return d}
+function summaryHtml(d){return '<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>'+esc(d.name)+' - סיכום</title><style>@page{margin:20mm}body{font-family:Arial,sans-serif;direction:rtl;text-align:right;color:#17233a;line-height:1.8;padding:20px}h1{font-size:24px;border-bottom:2px solid #6158e8}article{white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><h1>'+esc(d.name)+' — סיכום</h1><article>'+esc(d.summary)+'</article></body></html>'}
+async function exportSummaryWord(id){const d=await savedSummary(id);const u=URL.createObjectURL(new Blob(['\ufeff',summaryHtml(d)],{type:'application/msword'}));const a=document.createElement('a');a.href=u;a.download=d.name+'-summary.doc';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+async function exportSummaryPdf(id){const d=await savedSummary(id);const frame=document.createElement('iframe');frame.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';frame.onload=()=>{frame.contentWindow.focus();frame.contentWindow.print()};frame.srcdoc=summaryHtml(d);document.body.append(frame);setTimeout(()=>frame.remove(),300000)}
+$('#exportWord').onclick=run(()=>exportSummaryWord());
+$('#exportPdf').onclick=run(()=>exportSummaryPdf());
+document.addEventListener('click',run(async e=>{const w=e.target.closest('[data-summary-word]'),p=e.target.closest('[data-summary-pdf]');if(w)await exportSummaryWord(w.dataset.summaryWord);if(p)await exportSummaryPdf(p.dataset.summaryPdf)}));
 
 panel.addEventListener('click',run(async e=>{
  const rename=e.target.closest('[data-rename-course]'),del=e.target.closest('[data-delete-course]');
