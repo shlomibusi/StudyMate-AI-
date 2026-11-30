@@ -6,7 +6,7 @@ let panel=$('#stPanel');
 let mode='chat',openId=null;
 function syncDocs(){const el=activeDoc(),v=el.value;el.innerHTML=docs.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('');if(docs.some(d=>d.id===v))el.value=v}
 async function drawTools(){
- syncDocs();openId=null;
+ if(mode!=='open')syncDocs();openId=null;
  if(mode==='chat'){
  panel.innerHTML='<div class="chat-head"><div><h3>העוזר הלימודי שלי</h3><p class="muted">שאל שאלות על המסמך שנבחר. התשובות מבוססות על החומר ועשויות לכלול טעויות.</p></div><button class="secondary" id="stClearChat">ניקוי שיחה</button></div><div id="stHistory" class="chat-history" role="log" aria-live="polite"></div><div class="toolbar"><button class="secondary" data-suggest="הסבר את המושגים המרכזיים בחומר">מושגים מרכזיים</button><button class="secondary" data-suggest="תן לי דוגמה מתוך החומר">דוגמה</button><button class="secondary" data-suggest="מה חשוב לדעת למבחן לפי החומר?">הכנה למבחן</button></div><form id="stChatForm"><label for="stQuestion">השאלה שלך</label><textarea class="field" id="stQuestion" maxlength="2000" required placeholder="שאל אותי כל דבר על חומר הלימוד..."></textarea><button class="primary" id="stAsk">שליחה</button><span id="stChatStatus" role="status"></span></form>';
  const id=activeDoc().value,history=$('#stHistory'),form=$('#stChatForm'),input=$('#stQuestion'),button=$('#stAsk'),status=$('#stChatStatus');
@@ -33,8 +33,8 @@ async function drawTools(){
  panel.innerHTML='<h3>קורסים ותיקיות</h3><input class="field" id="stCourseName" maxlength="120" placeholder="שם קורס חדש"><button class="primary" id="stCreateCourse">יצירת קורס</button>'+docs.map(d=>'<div class="doc"><span class="docinfo">'+esc(d.name)+'</span><select class="field" style="max-width:200px" data-assign="'+esc(d.id)+'"><option value="">ללא קורס</option>'+h.courses.map(c=>'<option value="'+esc(c.id)+'" '+(h.assignments.find(a=>a.id===d.id)?.course_id===c.id?'selected':'')+'>'+esc(c.name)+'</option>').join('')+'</select></div>').join('')+'<h3>הקורסים שלי</h3>'+h.courses.map(c=>'<div class="feedback"><strong>'+esc(c.name)+'</strong> <button class="link" data-rename-course="'+esc(c.id)+'">עריכה</button> <button class="danger" data-delete-course="'+esc(c.id)+'">מחיקה</button><p>'+docs.filter(d=>h.assignments.find(a=>a.id===d.id)?.course_id===c.id).map(d=>esc(d.name)).join(' · ')+'</p></div>').join('');
  $('#stCreateCourse').onclick=run(async()=>{await st('courseCreate',{name:$('#stCourseName').value});await drawTools()});
  }else{
- panel.innerHTML='<h3>מבחן שאלות פתוחות</h3><p>שאלות עם משוב AI משוער.</p><label>מספר שאלות<select class="field" id="stCount"><option>5</option><option>10</option><option>20</option></select></label><label>רמת קושי<select class="field" id="stDifficulty"><option value="easy">קל</option><option value="hard">קשה</option></select></label><button class="primary" id="stOpen">יצירת מבחן</button><div id="stOpenArea"></div>';
- $('#stOpen').onclick=run(async()=>{const id=activeDoc().value,q=await st('open',{count:Number($('#stCount').value),difficulty:$('#stDifficulty').value});openId=q.id;$('#stOpenArea').innerHTML='<form id="stOpenForm">'+q.questions.map((x,i)=>'<label class="question" style="display:block">'+esc(x)+'<textarea required maxlength="4000" class="field" name="a'+i+'"></textarea></label>').join('')+'<button class="primary">הגשה</button></form>';$('#stOpenForm').onsubmit=run(async e=>{e.preventDefault();const form=e.target,btn=form.querySelector('button');if(btn.disabled)return;btn.disabled=true;try{const result=await st('openGrade',{id,item:q.id,answers:[...new FormData(form).values()]});$('#stOpenArea').innerHTML='<h2>ציון: '+result.grade+'</h2>'+result.feedback.map((x,i)=>'<div class="feedback">שאלה '+(i+1)+': '+x.score+'% — '+esc(x.explanation)+'</div>').join('')}finally{btn.disabled=false}})});
+ panel.innerHTML='<div class="toolbar generation-toolbar"><label>חומר לימודי<select id="openDoc" class="field select"></select></label><label>רמת קושי <select id="stDifficulty" class="field"><option value="easy">קל</option><option value="hard">קשה</option></select></label><label>מספר שאלות <select id="stCount" class="field"><option value="5">5 שאלות</option><option value="10" selected>10 שאלות</option><option value="20">20 שאלות</option></select></label><button class="primary" id="stOpen">יצירת מבחן</button></div><div id="stOpenArea" class="empty">בחר סיכום ולחץ על יצירת מבחן.</div>';syncDocs();
+ $('#stOpen').onclick=run(async()=>{const id=activeDoc().value,q=await st('open',{count:Number($('#stCount').value),difficulty:$('#stDifficulty').value});openId=q.id;$('#stOpenArea').className='';$('#stOpenArea').innerHTML='<form id="stOpenForm">'+q.questions.map((x,i)=>'<div class="question"><h3>'+esc(x)+'</h3><textarea required maxlength="4000" class="field" style="min-height:100px" placeholder="כתוב את התשובה שלך כאן..." name="a'+i+'"></textarea></div>').join('')+'<button class="primary">הגשה</button></form>';$('#stOpenForm').onsubmit=run(async e=>{e.preventDefault();const form=e.target,btn=form.querySelector('button');if(btn.disabled)return;btn.disabled=true;try{const result=await st('openGrade',{id,item:q.id,answers:[...new FormData(form).values()]});$('#stOpenArea').innerHTML='<h2>ציון: '+result.grade+'</h2>'+result.feedback.map((x,i)=>'<div class="feedback">שאלה '+(i+1)+': '+x.score+'% — '+esc(x.explanation)+'</div>').join('')}finally{btn.disabled=false}})});
  const h=await st('openList');if(mode==='open')panel.insertAdjacentHTML('beforeend','<h3>מבחנים קודמים</h3>'+h.items.filter(x=>x.document_id===activeDoc().value).map(x=>'<div class="feedback">'+x.payload.questions.map(esc).join(' • ')+'</div>').join(''));
  }
 }
@@ -59,11 +59,11 @@ document.addEventListener('click',run(async e=>{
 
 function practiceType(open){
  $('#openPractice').classList.toggle('hidden',!open);
- $('#practice .generation-toolbar').classList.toggle('hidden',open);
+ $('#practice .card > .generation-toolbar').classList.toggle('hidden',open);
  $('#quizArea').classList.toggle('hidden',open);
  $('#pending')?.classList.toggle('hidden',open);
 }
 $('#chooseOpen').onclick=run(async()=>{practiceType(true);mode='open';panel=$('#openPanel');await drawTools()});
 $('#chooseClosed').onclick=()=>practiceType(false);
-$('#openDoc').onchange=run(async()=>{mode='open';panel=$('#openPanel');await drawTools()});
+
 document.addEventListener('click',e=>{if(e.target.closest('[data-resume]'))practiceType(false)});
