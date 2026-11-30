@@ -1,5 +1,5 @@
-names.studyTools='כלי לימוד AI';
-$('#nav').insertAdjacentHTML('beforeend','<button class="nav" data-go="studyTools">כלי לימוד AI</button>');
+names.studyTools='צ׳אט עם חומר הלימוד';
+$('#nav').insertAdjacentHTML('beforeend','<button class="nav" data-go="studyTools">צ׳אט עם חומר הלימוד</button>');
 const st=(kind,extra={})=>api('studyTools',{kind,id:$('#stDoc').value,...extra});
 const panel=$('#stPanel');
 let mode='chat',openId=null;
@@ -37,7 +37,7 @@ async function drawTools(){
  const h=await st('openList');if(mode==='open')panel.insertAdjacentHTML('beforeend','<h3>מבחנים קודמים</h3>'+h.items.filter(x=>x.document_id===$('#stDoc').value).map(x=>'<div class="feedback">'+x.payload.questions.map(esc).join(' • ')+'</div>').join(''));
  }
 }
-document.addEventListener('click',run(async e=>{const t=e.target.closest('[data-tool]');if(t){mode=t.dataset.tool;await drawTools()}else if(e.target.closest('[data-go="studyTools"]'))await drawTools()}));
+document.addEventListener('click',run(async e=>{const t=e.target.closest('[data-tool]');if(t){mode=t.dataset.tool;await drawTools()}else if(e.target.closest('[data-go="studyTools"]')){mode='chat';await drawTools()}}));
 $('#stDoc').onchange=run(drawTools);
 panel.addEventListener('change',run(async e=>{const t=e.target;if(t.dataset.plan){await st('planToggle',{item:t.dataset.plan,index:Number(t.dataset.index),done:t.checked})}if(t.dataset.assign){await st('courseAssign',{id:t.dataset.assign,course:t.value||null});await drawTools()}}));
 async function savedSummary(){const id=$('#summarySelect').value;if(!id)throw Error('בחר מסמך');const d=await api('document',undefined,id);if(!d.summary)throw Error('יש ליצור סיכום תחילה');return d}
