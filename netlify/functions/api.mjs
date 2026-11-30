@@ -149,8 +149,6 @@ export default async function handler(req,context){
  if(['summary','quiz'].includes(action)&&method==='POST'){
   const d=await owned(b.id);
   if(action==='summary'){const [s]=await sql`SELECT body FROM summaries WHERE document_id=${d.id}`;if(s)return json({summary:s.body})}
-  await limit(sql,'ai:'+uid,86400,15);
-  await limit(sql,'ai-global',86400,100);
   const data=await ai(action,d.body);
   if(action==='summary'){
    if(typeof data.summary!=='string'||!data.summary.trim()||data.summary.length>25000)fail(502,'סיכום לא תקין');
