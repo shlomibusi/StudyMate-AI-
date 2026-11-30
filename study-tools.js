@@ -7,11 +7,21 @@ function syncDocs(){const el=$('#stDoc'),v=el.value;el.innerHTML=docs.map(d=>'<o
 async function drawTools(){
  syncDocs();openId=null;
  if(mode==='chat'){
- panel.innerHTML='<h3>צ׳אט עם החומר</h3><div id="stHistory"></div><textarea class="field" id="stQuestion" maxlength="2000" placeholder="מה תרצה לדעת?"></textarea><button class="primary" id="stAsk">שליחה</button>';
- const id=$('#stDoc').value;
- const h=await st('chatList');if(mode!=='chat'||id!==$('#stDoc').value)return;
- $('#stHistory').innerHTML=h.items.filter(x=>x.document_id===id).reverse().map(x=>'<div class="feedback"><strong>'+esc(x.payload.question)+'</strong><p>'+esc(x.payload.answer)+'</p></div>').join('');
- $('#stAsk').onclick=run(async()=>{await st('chat',{question:$('#stQuestion').value});await drawTools()});
+ panel.innerHTML='<div class="chat-head"><div><h3>העוזר הלימודי שלי</h3><p class="muted">שאל שאלות על המסמך שנבחר. התשובות מבוססות על החומר ועשויות לכלול טעויות.</p></div><button class="secondary" id="stClearChat">ניקוי שיחה</button></div><div id="stHistory" class="chat-history" role="log" aria-live="polite"></div><div class="toolbar"><button class="secondary" data-suggest="הסבר את המושגים המרכזיים בחומר">מושגים מרכזיים</button><button class="secondary" data-suggest="תן לי דוגמה מתוך החומר">דוגמה</button><button class="secondary" data-suggest="מה חשוב לדעת למבחן לפי החומר?">הכנה למבחן</button></div><form id="stChatForm"><label for="stQuestion">השאלה שלך</label><textarea class="field" id="stQuestion" maxlength="2000" required placeholder="שאל אותי כל דבר על חומר הלימוד..."></textarea><button class="primary" id="stAsk">שליחה</button><span id="stChatStatus" role="status"></span></form>';
+ const id=$('#stDoc').value,history=$('#stHistory'),form=$('#stChatForm'),input=$('#stQuestion'),button=$('#stAsk'),status=$('#stChatStatus');
+ const active=()=>history.isConnected&&mode==='chat'&&id===$('#stDoc').value;
+ const bubble=(role,value)=>{const el=document.createElement('div');el.className='chat-bubble '+role;const label=document.createElement('strong');label.textContent=role==='user'?'אתה':'StudyMate AI';const body=document.createElement('div');body.textContent=value;el.append(label,body);history.append(el);history.scrollTop=history.scrollHeight;return el};
+ if(!id){history.textContent='יש להעלות חומר לימודי תחילה.';button.disabled=true;return}
+ button.disabled=true;
+ const h=await st('chatList',{id});if(!active())return;
+ const items=h.items.filter(x=>x.document_id===id).reverse();
+ if(!items.length)bubble('assistant','שלום! בחר שאלה או כתוב שאלה משלך על חומר הלימוד.');
+ for(const x of items){bubble('user',x.payload.question);bubble('assistant',x.payload.answer)}
+ button.disabled=false;
+ form.onsubmit=async e=>{e.preventDefault();const question=input.value.trim();if(!question||button.disabled)return;button.disabled=true;input.disabled=true;status.textContent='Gemini מעיין בחומר...';const pending=bubble('user',question);try{const result=await st('chat',{id,question});if(active()){bubble('assistant',result.answer);input.value=''}}catch(err){if(active()){pending.remove();toast(err.message)}}finally{if(active()){button.disabled=false;input.disabled=false;status.textContent='';input.focus()}}};
+ input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}};
+ panel.querySelectorAll('[data-suggest]').forEach(el=>el.onclick=()=>{if(!button.disabled){input.value=el.dataset.suggest;input.focus()}});
+ $('#stClearChat').onclick=run(async()=>{if(button.disabled)return;if(confirm('למחוק את היסטוריית השיחה עבור מסמך זה?')){button.disabled=true;try{await st('chatClear',{id});if(active())await drawTools()}finally{if(active())button.disabled=false}}});
  }else if(mode==='plan'){
  panel.innerHTML='<h3>תוכנית לימודים</h3><label>תאריך מבחן<input type="date" class="field" id="stDate"></label><label>דקות ביום<input type="number" class="field" id="stMinutes" min="15" max="240" value="60"></label><button class="primary" id="stPlan">יצירת תוכנית</button><div id="stPlans"></div>';
  $('#stPlan').onclick=run(async()=>{await st('plan',{date:$('#stDate').value,minutes:Number($('#stMinutes').value)});await drawTools()});
