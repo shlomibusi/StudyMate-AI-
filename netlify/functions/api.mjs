@@ -181,7 +181,7 @@ export default async function handler(req,context){
  }
  if(action==='list'&&method==='GET'){
   const docs=await sql`SELECT d.id,d.name,d.filename,d.bytes,d.created_at,length(d.body) AS chars,COALESCE((SELECT jsonb_agg(v.variant ORDER BY v.created_at DESC) FROM summary_versions v WHERE v.document_id=d.id),'[]'::jsonb) AS variants FROM documents d WHERE d.user_id=${uid} ORDER BY d.created_at DESC`;
-  const scores=await sql`SELECT q.id,q.title AS doc,q.grade,q.submitted_at AS date,(SELECT count(*)::int FROM questions WHERE quiz_id=q.id) AS total FROM quizzes q WHERE q.user_id=${uid} AND q.submitted_at IS NOT NULL ORDER BY q.submitted_at DESC`;
+  const scores=await sql`SELECT q.id,q.title AS doc,q.grade,q.submitted_at AS date,(SELECT count(*)::int FROM questions WHERE quiz_id=q.id) AS total,'multiple' AS type FROM quizzes q WHERE q.user_id=${uid} AND q.submitted_at IS NOT NULL AND q.grade IS NOT NULL UNION ALL SELECT i.id,COALESCE(d.name,'חומר לימודי שנמחק'),(i.payload->>'grade')::int,i.created_at,jsonb_array_length(i.payload->'answers'),'open' FROM study_items i LEFT JOIN documents d ON d.id=i.document_id AND d.user_id=i.user_id WHERE i.user_id=${uid} AND i.kind='openGrade' AND i.payload->>'grade' ~ '^(100|[0-9]{1,2})$' ORDER BY date DESC`;
   const quizzes=await sql`SELECT id,title,document_id FROM quizzes WHERE user_id=${uid} AND submitted_at IS NULL ORDER BY created_at DESC`;
   return json({docs,scores,quizzes});
  }
@@ -269,7 +269,7 @@ export default async function handler(req,context){
    return json({grade,feedback:qs.map(q=>({id:q.id,correct:q.correct,selected:a[q.id],explanation:q.explanation}))});
   }
  }
- if(action==='clearHistory'&&method==='POST'){await sql`DELETE FROM quizzes WHERE user_id=${uid} AND submitted_at IS NOT NULL`;return json({ok:true})}
+ if(action==='clearHistory'&&method==='POST'){await sql`DELETE FROM quizzes WHERE user_id=${uid} AND submitted_at IS NOT NULL`;await sql`DELETE FROM study_items WHERE user_id=${uid} AND kind='openGrade'`;return json({ok:true})}
  fail(404,'פעולה לא נמצאה');
  }catch(e){if(!e.status)console.error('StudyMate error',e.code||e.name);return json({error:e.status?e.message:'שגיאת שרת. בדוק את הגדרות השירות.'},e.status||500)}
 }
