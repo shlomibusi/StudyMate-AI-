@@ -14,6 +14,25 @@ async function limit(sql,scope,seconds,max){
  const [r]=await sql`INSERT INTO usage_limits(scope,bucket,hits) VALUES (${scope},${bucket},1) ON CONFLICT(scope,bucket) DO UPDATE SET hits=usage_limits.hits+1 RETURNING hits`;
  if(r.hits>max)fail(429,'חרגת ממגבלת השימוש. נסה שוב מאוחר יותר.');
 }
+
+async function citationChunks(d,store){
+ let pages=[{page:null,text:d.body}];
+ if(d.mime==='application/pdf'&&d.blob_key){
+  try{
+   const bytes=await store().get(d.blob_key,{type:'arrayBuffer'});
+   if(bytes){const extracted=[];let page=0;const parse=require('pdf-parse/lib/pdf-parse.js');
+    await parse(Buffer.from(bytes),{max:80,pagerender:async p=>{const content=await p.getTextContent();const text=content.items.map(x=>x.str).join(' ');extracted.push({page:++page,text});return text}});
+    if(extracted.some(p=>p.text.trim()))pages=extracted;
+   }
+  }catch(e){console.error('Citation PDF extraction failed',e.name)}
+ }
+ const chunks=[];for(const p of pages){const text=String(p.text||'').trim();for(let i=0;i<text.length&&chunks.length<200;i+=900){const content=text.slice(i,i+1100);if(content.trim())chunks.push({id:chunks.length+1,page:p.page,content})}}
+ return chunks;
+}
+function verifiedSources(ids,chunks,d){
+ if(!Array.isArray(ids))return [];
+ return [...new Set(ids)].filter(id=>Number.isInteger(id)&&chunks.some(c=>c.id===id)).slice(0,5).map(id=>{const c=chunks.find(c=>c.id===id);return {id,page:c.page,content:c.content,documentId:d.id,name:d.filename||d.name,transcribed:String(d.mime).startsWith('image/')}});
+}
 async function ai(action,text,settings){
  const task=settings.task || (action==='summary'?'החזר JSON עם summary כמחרוזת בעברית. '+({short:'סיכום תמציתי, יעד של 500–800 מילים',medium:'סיכום מפורט, יעד של 2000–3000 מילים',long:'סיכום לימודי מקיף ומעמיק, שאף ל-5000–10000 מילים כאשר המקור מספיק עשיר. כסה את כל הנושאים המרכזיים לפי סדר הגיוני, עם כותרות ותתי כותרות, הגדרות, הסברים מפורטים, קשרים בין מושגים, דוגמאות מהמקור ונקודות למבחן. אל תמציא מידע ואל תחזור על תוכן רק כדי להאריך.'}[settings.length]) : 'החזר JSON עם questions: בדיוק '+settings.count+' שאלות שונות, כל אחת עם question, options (4 מחרוזות שונות), correct (אינדקס 0-3), explanation קצר בעברית. '+(settings.difficulty==='hard'?'שאלות קשות של הבנה, יישום והסקה':settings.difficulty==='medium'?'שאלות בינוניות של הבנה ויישום':'שאלות קלות של ידע והבנה בסיסית'));
  if((process.env.AI_PROVIDER||'gemini')==='gemini'){
@@ -145,12 +164,12 @@ export default async function handler(req,context){
    await sql`UPDATE study_items SET payload=jsonb_set(payload,ARRAY['tasks',${String(b.index)},'done'],${JSON.stringify(b.done)}::jsonb,true) WHERE id=${b.item} AND user_id=${uid}`;return json({ok:true});
   }
   const d=await owned(b.id);
-  let task,input=d.body,payload,invalidAnswers=[];
+  let task,input=d.body,payload,invalidAnswers=[],chunks=[];
   if(kind==='chat'){
    if(typeof b.question!=='string'||!b.question.trim()||b.question.length>2000)fail(400,'שאלה לא תקינה');
    const history=await sql`SELECT payload FROM study_items WHERE user_id=${uid} AND document_id=${d.id} AND kind='chat' ORDER BY created_at DESC LIMIT 5`;
-   input=JSON.stringify({material:d.body,history:history.reverse().map(x=>x.payload),question:b.question});
-   task='נהל שיחה טבעית, ידידותית בעברית. לברכות, תודות, פרידה ושאלות על אופן השימוש בצאט ענה באופן טבעי ללא צורך במקור. לשאלות לימודיות התבסס על המסמך, הסבר בפירוט לפי הצורך והשתמש בהיסטוריה להבנת שאלות המשך בלבד. אם המידע הלימודי חסר, ציין זאת והצע שאלה רלוונטית. אל תמציא ציטוטים או מספרי עמודים. החזר JSON עם answer כמחרוזת.';
+   chunks=await citationChunks(d,store);input=JSON.stringify({material:chunks,history:history.reverse().map(x=>({question:x.payload.question,answer:x.payload.answer})),question:b.question});
+   task='נהל שיחה טבעית, ידידותית בעברית. לברכות, תודות, פרידה ושאלות על אופן השימוש בצאט ענה באופן טבעי ללא צורך במקור. לשאלות לימודיות התבסס על המסמך, הסבר בפירוט לפי הצורך והשתמש בהיסטוריה להבנת שאלות המשך בלבד. אם המידע הלימודי חסר, ציין זאת והצע שאלה רלוונטית. אל תמציא ציטוטים או מספרי עמודים. החזר JSON עם answer כמחרוזת ו-sourceIds כמערך מזהים מספריים מתוך material בלבד, עד חמישה קטעים שתומכים ישירות בתשובה. אם אין מקור מתאים החזר מערך ריק וציין שאין ביסוס במסמך.';
   }else if(kind==='plan'){
    const days=Math.ceil((Date.parse(b.date+'T23:59:59Z')-Date.now())/86400000);
    if(!/^\d{4}-\d{2}-\d{2}$/.test(b.date)||!Number.isFinite(days)||days<1||days>60||!Number.isInteger(b.minutes)||b.minutes<15||b.minutes>240)fail(400,'בחר תאריך עד 60 ימים וזמן 15–240 דקות');
@@ -175,7 +194,7 @@ export default async function handler(req,context){
   const data=await ai('study',input,{task,count:20,grading:kind==='openGrade'?b.answers.length:0});
   if(kind==='openGrade'&&Array.isArray(data.feedback)){data.feedback=data.feedback.map(x=>{if(!x||typeof x!=='object')return x;const score=typeof x.score==='string'&&/^\d{1,3}$/.test(x.score.trim())?Number(x.score):x.score;return {...x,score}})}
   const strings=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=12000);
-  if(kind==='chat'){if(typeof data.answer!=='string'||!data.answer.trim()||data.answer.length>20000)fail(502,'תשובה לא תקינה');payload={question:b.question,answer:data.answer}}
+  if(kind==='chat'){if(typeof data.answer!=='string'||!data.answer.trim()||data.answer.length>20000)fail(502,'תשובה לא תקינה');payload={question:b.question,answer:data.answer,sources:verifiedSources(data.sourceIds,chunks,d)}}
   if(kind==='plan'){const days=Math.ceil((Date.parse(b.date+'T23:59:59Z')-Date.now())/86400000);if(!strings(data.tasks,days))fail(502,'תוכנית לא תקינה');payload={date:b.date,minutes:b.minutes,tasks:data.tasks.map(text=>({text,done:false}))}}
   if(kind==='open'){if(!strings(data.questions,b.count))fail(502,'שאלות לא תקינות');if(!strings(data.modelAnswers,b.count))fail(502,'תשובות לדוגמה לא תקינות');payload={questions:data.questions,modelAnswers:data.modelAnswers,difficulty:b.difficulty}}
   if(kind==='openGrade'){if(!Array.isArray(data.feedback)||data.feedback.length!==b.answers.length||!data.feedback.every(x=>Number.isInteger(x.score)&&x.score>=0&&x.score<=100&&typeof x.explanation==='string'&&typeof x.modelAnswer==='string'&&x.modelAnswer.trim()))fail(502,'Gemini החזיר משוב במבנה לא תקין. לא נשמר ציון; נסה להגיש שוב.');const feedback=data.feedback.map((x,i)=>invalidAnswers[i]?{...x,...zero,modelAnswer:x.modelAnswer||''}:x);payload={item:b.item,answers:b.answers,feedback,grade:Math.round(feedback.reduce((a,x)=>a+x.score,0)/feedback.length)}}
