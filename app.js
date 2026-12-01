@@ -23,7 +23,7 @@ document.addEventListener('click',run(async e=>{const g=e.target.closest('[data-
 api('me').then(d=>d.user?enter(d.user):null).catch(e=>$('#authStatus').textContent=e.message);
 
 const speechSupported='speechSynthesis' in window&&'SpeechSynthesisUtterance' in window;
-let speechText='',speechChunks=[],speechIndex=0,speechVersion=0,speechActive=false,speechPaused=false,speechUtterance=null;
+let speechText='',speechChunks=[],speechIndex=0,speechOffset=0,speechVersion=0,speechActive=false,speechPaused=false,speechUtterance=null;
 function stopSpeech(message=''){
  speechVersion++;speechActive=false;speechPaused=false;speechUtterance=null;
  if(speechSupported)window.speechSynthesis.cancel();
@@ -33,13 +33,20 @@ function stopSpeech(message=''){
 function speakNext(version){
  if(version!==speechVersion||!speechActive)return;
  if(speechIndex>=speechChunks.length){stopSpeech('ההקראה הסתיימה');return}
- const chunk=speechChunks[speechIndex],u=new SpeechSynthesisUtterance(chunk);
+ const base=speechOffset,chunk=speechChunks[speechIndex].slice(base),u=new SpeechSynthesisUtterance(chunk);
  const hebrew=/[\u0590-\u05ff]/.test(chunk),lang=hebrew?'he':'en';
  const voices=window.speechSynthesis.getVoices(),voice=voices.find(v=>v.localService&&v.lang.toLowerCase().startsWith(lang));
  if(!voice){stopSpeech('לא נמצא קול מקומי מתאים לשפת הטקסט. יש להתקין קול בהגדרות המכשיר.');return}
- u.voice=voice;u.lang=voice.lang;u.rate=Number($('#speechRate').value);
+ u.voice=voice;u.lang=voice.lang;u.rate=Number($('#speechRate').value);speechRatePending=false;
  speechUtterance=u;$('#speechStatus').textContent='מקריא חלק '+(speechIndex+1)+' מתוך '+speechChunks.length;
- u.onend=()=>{if(version===speechVersion){speechIndex++;speakNext(version)}};
+ u.onboundary=e=>{
+ if(version!==speechVersion||e.name!=='word'||!Number.isInteger(e.charIndex))return;
+ speechOffset=Math.max(speechOffset,base+e.charIndex);
+ if(speechRatePending&&!speechPaused){
+  speechRatePending=false;speechVersion++;window.speechSynthesis.cancel();speakNext(speechVersion);
+ }
+};
+ u.onend=()=>{if(version===speechVersion){speechIndex++;speechOffset=0;speakNext(version)}};
  u.onerror=()=>{if(version===speechVersion)stopSpeech('ההקראה נכשלה. בדוק את הגדרות הקול ונסה שוב.')};
  window.speechSynthesis.speak(u);
 }
@@ -48,7 +55,7 @@ $('#speechPlay').onclick=()=>{
  if(!speechSupported||!speechText.trim())return;
  stopSpeech();speechChunks=speechText.replace(/[*#_`]/g,'').match(/[^\s][\s\S]{0,179}(?=\s|$)|\S{1,180}/g)||[];
  if(!speechChunks.length)return;
- speechIndex=0;speechActive=true;$('#speechPause').disabled=false;$('#speechStop').disabled=false;$('#speechRate').disabled=false;
+ speechIndex=0;speechOffset=0;speechActive=true;$('#speechPause').disabled=false;$('#speechStop').disabled=false;$('#speechRate').disabled=false;
  speakNext(speechVersion);
 };
 $('#speechPause').onclick=()=>{
@@ -63,4 +70,6 @@ $('#summarySelect').addEventListener('change',()=>{stopSpeech();speechText='';$(
 window.addEventListener('pagehide',()=>stopSpeech());
 if(!speechSupported)$('#speechStatus').textContent='הדפדפן אינו תומך בהקראה';
 
-$('#speechRate').addEventListener('change',()=>{if(!speechActive)return;const wasPaused=speechPaused;speechVersion++;window.speechSynthesis.cancel();speechPaused=false;speakNext(speechVersion);if(wasPaused&&speechActive){window.speechSynthesis.pause();speechPaused=true;$('#speechStatus').textContent='ההקראה מושהית'} });
+let speechRatePending=false;
+$('#speechRate').addEventListener('change',()=>{if(speechActive)speechRatePending=true});
+
