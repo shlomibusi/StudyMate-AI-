@@ -14,7 +14,7 @@ async function auth(action){$('#authStatus').textContent='מתחבר...';try{con
 $('#authForm').onsubmit=e=>{e.preventDefault();auth('login')};$('#register').onclick=()=>{if($('#authForm').reportValidity())auth('register')};$('#logout').onclick=run(async()=>{stopSpeech();await api('logout',{});location.reload()});
 async function upload(file){if(!file)return;const f=new FormData();f.append('file',file);await api('upload',f);await refresh();go('library');toast('הקובץ נשמר')}
 $('#file').onchange=run(async e=>{try{await upload(e.target.files[0])}finally{e.target.value=''}});$('#drop').ondragover=e=>e.preventDefault();$('#drop').ondrop=run(e=>{e.preventDefault();return upload(e.dataTransfer.files[0])});$('#saveManual').onclick=run(()=>upload(new File([$('#manualText').value],($('#manualTitle').value||'סיכום')+'.txt',{type:'text/plain'})));$('#loadExample').onclick=()=>{$('#manualTitle').value='מערכות הפעלה';$('#manualText').value='מערכת הפעלה מנהלת את משאבי המחשב. תהליך הוא תוכנית בביצוע. תהליכון הוא יחידת ביצוע בתוך תהליך. זיכרון וירטואלי מאפשר הפרדה בין כתובות לוגיות לפיזיות.'};
-function summary(text,readable=true){stopSpeech();speechText=readable?text:'';$('#speechPlay').disabled=!speechText||!speechSupported;const out=$('#summaryOutput');out.className='summarytext';out.textContent=text}
+function summary(text,readable=true){stopSpeech();speechText=readable?text:'';$('#speechControls').classList.toggle('hidden',!speechText.trim());$('#speechPlay').disabled=!speechText||!speechSupported;const out=$('#summaryOutput');out.className='summarytext';out.textContent=text}
 $('#generateSummary').onclick=run(async()=>{const id=$('#summarySelect').value;if(!id)return;summary('יוצר סיכום...',false);try{summary((await api('summary',{id,length:$('#summaryLength').value})).summary)}catch(e){summary(e.message,false)}});
 function showQuiz(q){current=q;$('#quizArea').className='';$('#quizArea').innerHTML='<form id="quizForm">'+q.questions.map((x,i)=>'<div class="question"><h3>'+esc(x.prompt)+'</h3>'+x.options.map((o,j)=>'<label class="option"><input required type="radio" name="'+esc(x.id)+'" value="'+j+'">'+esc(o)+'</label>').join('')+'</div>').join('')+'<button class="primary">הגשה</button></form>';$('#quizForm').onsubmit=run(async e=>{e.preventDefault();const answers=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,Number(v)]));const r=await api('submit',{id:current.id,answers});$('#quizArea').innerHTML='<h2>ציון: '+esc(r.grade)+'</h2>'+r.feedback.map((f,i)=>{const x=q.questions.find(x=>x.id===f.id);return '<div class="question"><h3>'+(i+1)+'. '+esc(x.prompt)+'</h3><p class="feedback '+(f.correct===f.selected?'correct':'wrong')+'"><strong>התשובה שלך:</strong> '+esc(x.options[f.selected])+'</p><p class="feedback correct"><strong>התשובה הנכונה:</strong> '+esc(x.options[f.correct])+'</p><div class="feedback">'+esc(f.explanation)+'</div></div>'}).join('');current=null;await refresh()})}
 $('#startQuiz').onclick=run(async()=>{const id=$('#quizSelect').value;if(id){$('#quizArea').textContent='יוצר מבחן...';try{showQuiz(await api('quiz',{id,difficulty:$('#quizDifficulty').value,count:Number($('#quizCount').value)}));await refresh()}catch(e){$('#quizArea').textContent=e.message}}});
@@ -48,7 +48,7 @@ $('#speechPlay').onclick=()=>{
  if(!speechSupported||!speechText.trim())return;
  stopSpeech();speechChunks=speechText.replace(/[*#_`]/g,'').match(/[^\s][\s\S]{0,179}(?=\s|$)|\S{1,180}/g)||[];
  if(!speechChunks.length)return;
- speechIndex=0;speechActive=true;$('#speechPause').disabled=false;$('#speechStop').disabled=false;$('#speechRate').disabled=true;
+ speechIndex=0;speechActive=true;$('#speechPause').disabled=false;$('#speechStop').disabled=false;$('#speechRate').disabled=false;
  speakNext(speechVersion);
 };
 $('#speechPause').onclick=()=>{
@@ -59,6 +59,8 @@ $('#speechPause').onclick=()=>{
  $('#speechStatus').textContent=speechPaused?'ההקראה מושהית':'ההקראה נמשכת';
 };
 $('#speechStop').onclick=()=>stopSpeech('ההקראה נעצרה');
-$('#summarySelect').addEventListener('change',()=>{stopSpeech();speechText='';$('#speechPlay').disabled=true});
+$('#summarySelect').addEventListener('change',()=>{stopSpeech();speechText='';$('#speechControls').classList.add('hidden');$('#speechPlay').disabled=true});
 window.addEventListener('pagehide',()=>stopSpeech());
 if(!speechSupported)$('#speechStatus').textContent='הדפדפן אינו תומך בהקראה';
+
+$('#speechRate').addEventListener('change',()=>{if(!speechActive)return;const wasPaused=speechPaused;speechVersion++;window.speechSynthesis.cancel();speechPaused=false;speakNext(speechVersion);if(wasPaused&&speechActive){window.speechSynthesis.pause();speechPaused=true;$('#speechStatus').textContent='ההקראה מושהית'} });
