@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS summary_versions (document_id uuid NOT NULL REFERENCES documents(id) ON DELETE CASCADE, variant text NOT NULL CHECK (variant IN ('short','medium','long','legacy')), body text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(document_id,variant));
+INSERT INTO summary_versions(document_id,variant,body,created_at) SELECT document_id,'legacy',body,COALESCE(created_at,now()) FROM summaries ON CONFLICT DO NOTHING;
