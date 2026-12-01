@@ -180,7 +180,7 @@ export default async function handler(req,context){
   const id=randomUUID();await sql`INSERT INTO study_items(id,user_id,document_id,kind,payload) VALUES (${id},${uid},${d.id},${kind},${JSON.stringify(payload)}::jsonb)`;return json(kind==='open'?{id,questions:payload.questions,difficulty:payload.difficulty}:{id,...payload});
  }
  if(action==='list'&&method==='GET'){
-  const docs=await sql`SELECT id,name,filename,bytes,created_at,length(body) AS chars FROM documents WHERE user_id=${uid} ORDER BY created_at DESC`;
+  const docs=await sql`SELECT d.id,d.name,d.filename,d.bytes,d.created_at,length(d.body) AS chars,COALESCE((SELECT jsonb_agg(v.variant ORDER BY v.created_at DESC) FROM summary_versions v WHERE v.document_id=d.id),'[]'::jsonb) AS variants FROM documents d WHERE d.user_id=${uid} ORDER BY d.created_at DESC`;
   const scores=await sql`SELECT q.id,q.title AS doc,q.grade,q.submitted_at AS date,(SELECT count(*)::int FROM questions WHERE quiz_id=q.id) AS total FROM quizzes q WHERE q.user_id=${uid} AND q.submitted_at IS NOT NULL ORDER BY q.submitted_at DESC`;
   const quizzes=await sql`SELECT id,title,document_id FROM quizzes WHERE user_id=${uid} AND submitted_at IS NULL ORDER BY created_at DESC`;
   return json({docs,scores,quizzes});
@@ -216,8 +216,8 @@ export default async function handler(req,context){
  }
  if(action==='document'&&method==='GET'){
   const d=await owned(url.searchParams.get('id'));
-  const [s]=await sql`SELECT body FROM summaries WHERE document_id=${d.id}`;
-  return json({id:d.id,name:d.name,text:d.body,summary:s?.body||null});
+  const versions=await sql`SELECT variant,body FROM summary_versions WHERE document_id=${d.id} ORDER BY created_at DESC`;const s=versions[0];
+  return json({id:d.id,name:d.name,text:d.body,summary:s?.body||null,variant:s?.variant||null,versions});
  }
  if(action==='download'&&method==='GET'){
   const d=await owned(url.searchParams.get('id')),data=await store().get(d.blob_key,{type:'arrayBuffer'});
@@ -243,6 +243,7 @@ export default async function handler(req,context){
   const data=await ai(action,source,settings);
   if(action==='summary'){
    if(typeof data.summary!=='string'||!data.summary.trim()||data.summary.length>180000)fail(502,'סיכום לא תקין');
+   await sql`INSERT INTO summary_versions(document_id,variant,body) VALUES (${d.id},${settings.length},${data.summary}) ON CONFLICT(document_id,variant) DO UPDATE SET body=EXCLUDED.body,created_at=now()`;
    await sql`INSERT INTO summaries(document_id,body) VALUES (${d.id},${data.summary}) ON CONFLICT(document_id) DO UPDATE SET body=EXCLUDED.body`;
    return json({summary:data.summary});
   }
