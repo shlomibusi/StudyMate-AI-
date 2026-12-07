@@ -239,8 +239,13 @@ export default async function handler(req,context){
   }else fail(415,'נתמכים PDF, TXT, JPG, PNG ו-WEBP בלבד');
   body=body.trim();if(body.length<(mime.startsWith('image/')?1:100)||body.length>120000||body.includes('\0'))fail(422,'נדרשים 100–120,000 תווים של טקסט קריא');
   const id=randomUUID(),key=uid+'/'+id;
-  await store().set(key,bytes);
-  try{await sql`INSERT INTO documents(id,user_id,name,filename,mime,blob_key,bytes,body) VALUES (${id},${uid},${filename.replace(/\.[^.]+$/,'')},${filename},${mime},${key},${bytes.length},${body})`}catch(e){await store().delete(key);throw e}
+  // Blobs accepts ArrayBuffer; a Node Buffer may be rejected by the local emulator.
+  const data=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+  try{await store().set(key,data)}catch(e){
+   console.error('StudyMate upload storage failure',e.code||e.name);
+   fail(502,'שמירת הקובץ באחסון נכשלה. בדוק את Netlify Blobs.');
+  }
+  try{await sql`INSERT INTO documents(id,user_id,name,filename,mime,blob_key,bytes,body) VALUES (${id},${uid},${filename.replace(/\.[^.]+$/,'')},${filename},${mime},${key},${bytes.length},${body})`}catch(e){console.error('StudyMate upload database failure',e.code||e.name);try{await store().delete(key)}catch(cleanup){console.error('StudyMate upload cleanup failure',cleanup.code||cleanup.name)}fail(500,'שמירת פרטי המסמך במסד הנתונים נכשלה.')}
   return json({id},201);
  }
  if(action==='document'&&method==='GET'){
