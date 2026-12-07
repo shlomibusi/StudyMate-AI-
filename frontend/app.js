@@ -83,7 +83,7 @@ function speakNext(version){
   synth.speak(u);
  }
  speechLastProgress=Date.now();clearSpeechTimer();
- speechTimer=setInterval(()=>{if(!live()||speechPaused)return;const elapsed=Date.now()-speechLastProgress;if(synth.paused)synth.resume();if(!synth.speaking&&!synth.pending&&elapsed>2500)retrySpeech(version);else if(elapsed>Math.max(25000,(speechChunks[speechIndex]?.length||0)*300/Number($('#speechRate').value)))retrySpeech(version)},1000);
+ speechTimer=setInterval(()=>{if(!live()||speechPaused)return;const elapsed=Date.now()-speechLastProgress;if(!synth.speaking&&!synth.pending&&elapsed>2500)retrySpeech(version);},1000);
  synth.resume();enqueue();enqueue();enqueue();
 }
 
