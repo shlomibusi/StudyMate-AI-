@@ -61,26 +61,36 @@ function retrySpeech(version){
  const next=++speechVersion;clearSpeechTimer();speechUtterance=null;window.speechSynthesis.cancel();
  setTimeout(()=>speakNext(next),180);
 }
+function splitSpeech(text){
+ const clean=text.replace(/[*#_\x60]/g,'').replace(/\s+/g,' ').trim();
+ if(!clean)return [];
+ return typeof Intl.Segmenter==='function'?[...new Intl.Segmenter('he',{granularity:'sentence'}).segment(clean)].map(x=>x.segment.trim()).filter(Boolean):clean.match(/[^.!?]+[.!?]*|[.!?]+/g).map(x=>x.trim()).filter(Boolean);
+}
 function speakNext(version){
  if(version!==speechVersion||!speechActive||speechPaused)return;
  if(speechIndex>=speechChunks.length){stopSpeech('ההקראה הסתיימה');return}
- const base=speechOffset,chunk=speechChunks[speechIndex].slice(base),u=new SpeechSynthesisUtterance(chunk);
- const lang=/[\u0590-\u05ff]/.test(chunk)?'he':'en';
- const voices=window.speechSynthesis.getVoices(),voice=voices.find(v=>v.localService&&v.lang.toLowerCase().startsWith(lang))||voices.find(v=>v.lang.toLowerCase().startsWith(lang));
- if(voice)u.voice=voice;u.lang=voice?.lang||(lang==='he'?'he-IL':'en-US');u.rate=Number($('#speechRate').value);
- speechUtterance=u;speechLastProgress=Date.now();$('#speechStatus').textContent='מקריא חלק '+(speechIndex+1)+' מתוך '+speechChunks.length;
- const current=()=>version===speechVersion&&speechUtterance===u&&speechActive;
- u.onstart=()=>{if(current())speechLastProgress=Date.now()};
- u.onboundary=e=>{if(!current())return;speechLastProgress=Date.now();if(Number.isInteger(e.charIndex)&&e.charIndex>=0&&e.charIndex<chunk.length)speechOffset=Math.max(speechOffset,base+e.charIndex)};
- u.onend=()=>{if(!current())return;clearSpeechTimer();speechUtterance=null;speechIndex++;speechOffset=0;speechRetries=0;speakNext(version)};
- u.onerror=e=>{if(!current())return;if(speechPaused){clearSpeechTimer();speechUtterance=null;return}if(['not-allowed','language-unavailable','voice-unavailable'].includes(e.error)){stopSpeech('לא ניתן להפעיל את הקול המתאים. בדוק את הגדרות הקול.');return}retrySpeech(version)};
- clearSpeechTimer();speechTimer=setInterval(()=>{if(!current()||speechPaused)return;const synth=window.speechSynthesis;const now=Date.now();if(synth.paused)synth.resume();if(!synth.speaking&&!synth.pending&&now-speechLastProgress>2500){retrySpeech(version);return}if(now-speechLastProgress>Math.max(10000,chunk.length*220/u.rate))retrySpeech(version)},1000);
- window.speechSynthesis.resume();window.speechSynthesis.speak(u);
+ const synth=window.speechSynthesis,voices=synth.getVoices(),lang=/[\u0590-\u05ff]/.test(speechText)?'he':'en';
+ const voice=voices.find(v=>v.localService&&v.lang.toLowerCase().startsWith(lang))||voices.find(v=>v.lang.toLowerCase().startsWith(lang));
+ let queued=speechIndex;const live=()=>version===speechVersion&&speechActive;
+ function enqueue(){
+  if(!live()||queued>=speechChunks.length)return;
+  const index=queued++,base=index===speechIndex?speechOffset:0,chunk=speechChunks[index].slice(base),u=new SpeechSynthesisUtterance(chunk);
+  if(voice)u.voice=voice;u.lang=voice?.lang||(lang==='he'?'he-IL':'en-US');u.rate=Number($('#speechRate').value);
+  u.onstart=()=>{if(!live())return;speechIndex=index;speechOffset=base;speechUtterance=u;speechLastProgress=Date.now();$('#speechStatus').textContent='מקריא חלק '+(index+1)+' מתוך '+speechChunks.length};
+  u.onboundary=e=>{if(!live()||speechIndex!==index)return;speechLastProgress=Date.now();if(Number.isInteger(e.charIndex)&&e.charIndex>=0&&e.charIndex<chunk.length)speechOffset=Math.max(speechOffset,base+e.charIndex)};
+  u.onend=()=>{if(!live())return;speechIndex=index+1;speechOffset=0;speechRetries=0;speechLastProgress=Date.now();if(speechIndex>=speechChunks.length){stopSpeech('ההקראה הסתיימה');return}enqueue()};
+  u.onerror=e=>{if(!live())return;if(speechPaused){++speechVersion;clearSpeechTimer();speechUtterance=null;synth.cancel();return}if(['not-allowed','language-unavailable','voice-unavailable'].includes(e.error)){stopSpeech('לא ניתן להפעיל את הקול המתאים. בדוק את הגדרות הקול.');return}retrySpeech(version)};
+  synth.speak(u);
+ }
+ speechLastProgress=Date.now();clearSpeechTimer();
+ speechTimer=setInterval(()=>{if(!live()||speechPaused)return;const elapsed=Date.now()-speechLastProgress;if(synth.paused)synth.resume();if(!synth.speaking&&!synth.pending&&elapsed>2500)retrySpeech(version);else if(elapsed>Math.max(25000,(speechChunks[speechIndex]?.length||0)*300/Number($('#speechRate').value)))retrySpeech(version)},1000);
+ synth.resume();enqueue();enqueue();enqueue();
 }
+
 $('#speechPlay').disabled=true;
 $('#speechPlay').onclick=()=>{
  if(!speechSupported||!speechText.trim())return;
- stopSpeech();speechChunks=speechText.replace(/[*#_\x60]/g,'').match(/[^\s][\s\S]{0,139}(?=\s|$)|\S{1,140}/g)||[];
+ stopSpeech();speechChunks=splitSpeech(speechText);
  if(!speechChunks.length)return;
  speechIndex=0;speechOffset=0;speechRetries=0;speechActive=true;$('#speechPause').disabled=false;$('#speechStop').disabled=false;
  speakNext(speechVersion);
