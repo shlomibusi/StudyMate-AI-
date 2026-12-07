@@ -1,6 +1,8 @@
 import {getConnectionString,getDatabase} from '@netlify/database';
 import {neon} from '@neondatabase/serverless';
 import {getStore} from '@netlify/blobs';
+import {mkdir,writeFile,readFile,unlink} from 'node:fs/promises';
+import {resolve,dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {digest,token,hashPassword,verifyPassword,validQuiz,gradeQuestions} from '../lib/security.mjs';
@@ -131,7 +133,7 @@ export default async function handler(req,context){
  if(!user)fail(401,'יש להתחבר תחילה');
  const uid=user.id;
  const owned=async id=>{if(!uuid(id))fail(400,'מזהה לא תקין');const [d]=await sql`SELECT * FROM documents WHERE id=${id} AND user_id=${uid}`;if(!d)fail(404,'מסמך לא נמצא');return d};
- const store=()=>getStore({name:'studymate-documents-'+(process.env.CONTEXT||'dev')+'-'+(process.env.REVIEW_ID||process.env.BRANCH||'default'),consistency:'strong'});
+ const store=()=>local?localDocumentStore():getStore({name:'studymate-documents-'+(process.env.CONTEXT||'dev')+'-'+(process.env.REVIEW_ID||process.env.BRANCH||'default'),consistency:'strong'});
 
  if(action==='studyTools'&&method==='POST'){
   const kind=b.kind;
@@ -331,4 +333,17 @@ function localSql(db){
   finally{client.release()}
  };
  return sql;
+}
+
+function localDocumentStore(){
+ const root=resolve(process.cwd(),'.netlify','studymate-local-documents');
+ const pathFor=key=>{
+  if(!/^[0-9a-f-]{36}\/[0-9a-f-]{36}$/i.test(key))throw new Error('Invalid document key');
+  return resolve(root,key);
+ };
+ return {
+  async set(key,data){const p=pathFor(key);await mkdir(dirname(p),{recursive:true});await writeFile(p,Buffer.from(data));},
+  async get(key){try{const data=await readFile(pathFor(key));return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength)}catch(e){if(e.code==='ENOENT')return null;throw e}},
+  async delete(key){try{await unlink(pathFor(key))}catch(e){if(e.code!=='ENOENT')throw e}}
+ };
 }
