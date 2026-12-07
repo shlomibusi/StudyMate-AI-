@@ -61,12 +61,17 @@ function retrySpeech(version){
  const next=++speechVersion;clearSpeechTimer();speechUtterance=null;window.speechSynthesis.cancel();
  setTimeout(()=>speakNext(next),180);
 }
+// Speech-only pronunciation hints for unpointed technical Hebrew.
+const speechPronunciation=Object.freeze({'פלט':'פֶּלֶט','קלט':'קֶלֶט','הפלט':'הַפֶּלֶט','הקלט':'הַקֶּלֶט','לפלט':'לְפֶלֶט','לקלט':'לְקֶלֶט','אלגוריתם':'אַלְגּוֹרִיתְם','וקטור':'וֶקְטוֹר','מטריצה':'מַטְרִיצָה','אנטרופיה':'אֶנְטְרוֹפְּיָה','טוקן':'טוֹקֶן'});
+function normalizeSpeechPronunciation(text){
+ return text.replace(/[\p{Script=Hebrew}\p{M}]+/gu,word=>Object.hasOwn(speechPronunciation,word)?speechPronunciation[word]:word);
+}
 function splitSpeech(text){
  const rendered=document.createElement('article');renderSummaryMarkup(rendered,text);
  const blocks=[...rendered.children].flatMap(el=>/^(UL|OL)$/.test(el.tagName)?[...el.children]:[el]);
  const sentences=value=>typeof Intl.Segmenter==='function'?[...new Intl.Segmenter('he',{granularity:'sentence'}).segment(value)].map(x=>x.segment.trim()).filter(Boolean):(value.match(/[^.!?]+[.!?]*|[.!?]+/g)||[]).map(x=>x.trim()).filter(Boolean);
  return blocks.flatMap(el=>{
-  const value=el.textContent.replace(/\s+/g,' ').trim();if(!value)return [];
+  const value=normalizeSpeechPronunciation(el.textContent.replace(/\s+/g,' ').trim());if(!value)return [];
   const heading=/^H[2-6]$/.test(el.tagName);
   const parts=heading?[value]:sentences(value);
   return parts.map((part,i)=>i===parts.length-1&&!/[.!?…]$/.test(part)?part+'.':part);
