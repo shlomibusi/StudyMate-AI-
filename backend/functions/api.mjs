@@ -25,30 +25,19 @@ async function ai(action,text,settings){
  const base='https://generativelanguage.googleapis.com/v1beta/';
  const headers={'x-goog-api-key':key,'Content-Type':'application/json'};
  const deadline=Date.now()+24000;
- async function request(url,options={}){
+ async function request(url,options={},budget=24000){
   const remaining=deadline-Date.now();
   if(remaining<1000)fail(504,'Gemini: זמן ההמתנה הסתיים');
-  try{return await fetch(url,{...options,headers,signal:AbortSignal.timeout(remaining)})}
-  catch(e){console.error('Gemini network',e.name);fail(504,e.name==='TimeoutError'||e.name==='AbortError'?'Gemini: זמן יצירת התוכן חרג מהמגבלה.':'Gemini: תקלה בחיבור לשירות AI.')}
+  try{return await fetch(url,{...options,headers,signal:AbortSignal.timeout(Math.min(remaining,budget))})}
+  catch(e){console.error('Gemini network',e.name);return new Response(null,{status:504})}
  }
- const models=[];
- let page='';
- do{
-  const listing=await request(base+'models?pageSize=100'+(page?'&pageToken='+encodeURIComponent(page):''));
-  if(!listing.ok)fail(502,'Gemini: בדיקת מודלים נכשלה (HTTP '+listing.status+')');
-  const data=await listing.json();
-  models.push(...(data.models||[]));
-  page=data.nextPageToken||'';
- }while(page);
- const available=models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')&&/^models\/gemini-[\w.-]*flash[\w.-]*$/i.test(m.name)&&!/(image|audio|tts|live|preview|experimental|exp-)/i.test(m.name));
  const preferred=process.env.GEMINI_MODEL;
  const preferredName=preferred?(preferred.startsWith('models/')?preferred:'models/'+preferred):'';
- const candidates=available.sort((a,b)=>Number(b.name===preferredName)-Number(a.name===preferredName)||Number(!a.name.includes('lite'))-Number(!b.name.includes('lite'))||b.name.localeCompare(a.name,undefined,{numeric:true}));
- if(!candidates.length)fail(503,'Gemini: לא נמצא מודל Flash מתאים. בדוק זמינות מודלים והגדרת GEMINI_MODEL');
+ const candidates=[...new Set([preferredName,'models/gemini-2.5-flash-lite','models/gemini-2.5-flash'].filter(Boolean))].map(name=>({name}));
  let status=503,lastReason='unavailable';
  for(const model of [...candidates,...candidates.slice(0,1)].slice(0,3)){
   if(deadline-Date.now()<3000)break;
-  const res=await request(base+model.name+':generateContent',{method:'POST',body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{parts:[{text},...(settings.image?[{inlineData:settings.image}]:[])]}],generationConfig:{...(/gemini-2\.5-flash/i.test(model.name)?{thinkingConfig:{thinkingBudget:0}}:{}),responseMimeType:action==='summary'?'text/plain':'application/json',...(action==='quiz'?{responseSchema:{type:'OBJECT',required:['questions'],properties:{questions:{type:'ARRAY',minItems:settings.count,maxItems:settings.count,items:{type:'OBJECT',required:['question','options','correct','explanation'],properties:{question:{type:'STRING'},options:{type:'ARRAY',minItems:4,maxItems:4,items:{type:'STRING'}},correct:{type:'INTEGER',minimum:0,maximum:3},explanation:{type:'STRING'}}}}}}}:{}),...(settings.grading?{responseSchema:{type:'OBJECT',required:['feedback'],properties:{feedback:{type:'ARRAY',minItems:settings.grading,maxItems:settings.grading,items:{type:'OBJECT',required:['score','explanation','modelAnswer'],properties:{score:{type:'INTEGER',minimum:0,maximum:100},explanation:{type:'STRING'},modelAnswer:{type:'STRING'}}}}}}}:{}),maxOutputTokens:action==='summary'?(settings.length==='long'?32768:settings.length==='medium'?16384:4096):settings.count===20?16384:8192}})});
+  const res=await request(base+model.name+':generateContent',{method:'POST',body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{parts:[{text},...(settings.image?[{inlineData:settings.image}]:[])]}],generationConfig:{...(/gemini-2\.5-flash/i.test(model.name)?{thinkingConfig:{thinkingBudget:0}}:{}),responseMimeType:action==='summary'?'text/plain':'application/json',...(action==='quiz'?{responseSchema:{type:'OBJECT',required:['questions'],properties:{questions:{type:'ARRAY',minItems:settings.count,maxItems:settings.count,items:{type:'OBJECT',required:['question','options','correct','explanation'],properties:{question:{type:'STRING'},options:{type:'ARRAY',minItems:4,maxItems:4,items:{type:'STRING'}},correct:{type:'INTEGER',minimum:0,maximum:3},explanation:{type:'STRING'}}}}}}}:{}),...(settings.grading?{responseSchema:{type:'OBJECT',required:['feedback'],properties:{feedback:{type:'ARRAY',minItems:settings.grading,maxItems:settings.grading,items:{type:'OBJECT',required:['score','explanation','modelAnswer'],properties:{score:{type:'INTEGER',minimum:0,maximum:100},explanation:{type:'STRING'},modelAnswer:{type:'STRING'}}}}}}}:{}),maxOutputTokens:action==='summary'?(settings.length==='long'?32768:settings.length==='medium'?16384:4096):settings.count===20?16384:8192}})},action==='summary'&&settings.length==='long'?24000:Math.max(3000,deadline-Date.now()-6500));
   status=res.status;
   if(res.ok){
    try{const candidate=(await res.json()).candidates?.[0];const output=candidate?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('').trim();if(!output||candidate.finishReason==='MAX_TOKENS'||(candidate.finishReason&&candidate.finishReason!=='STOP'))throw Error('incomplete');if(action==='summary'){if(!validHebrewOutput(output))console.warn('Gemini summary language warning');return {summary:output}};const parsed=JSON.parse(output.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('invalid');if(action==='quiz'&&(!validQuiz(parsed.questions)||parsed.questions.length!==settings.count))throw Error('quiz structure');if(!settings.image&&!validHebrewOutput(parsed))console.warn('Gemini structured language warning');return parsed}catch(e){status=502;lastReason=e.message==='incomplete'?'incomplete':e.message==='quiz structure'?'quiz structure':'invalid JSON';console.error('Gemini invalid response',model.name,lastReason);continue}
