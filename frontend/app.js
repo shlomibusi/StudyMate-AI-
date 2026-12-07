@@ -18,7 +18,7 @@ $('#file').onchange=run(async e=>{try{await upload(e.target.files[0])}finally{e.
 function renderSummaryMarkup(out,text){
  const inline=(parent,value)=>{
   const pattern=/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^\n$]+?\$|`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*)/g;
-  let last=0;for(const m of value.matchAll(pattern)){parent.append(document.createTextNode(value.slice(last,m.index)));const v=m[0];if(v.startsWith('**')||v.startsWith('__')||v.startsWith('*')){const n=document.createElement('strong');n.textContent=v.slice(v.startsWith('**')||v.startsWith('__')?2:1,v.startsWith('**')||v.startsWith('__')?-2:-1);parent.append(n)}else if(v.charCodeAt(0)===96){const n=document.createElement('code');n.textContent=v.slice(1,-1);parent.append(n)}else parent.append(document.createTextNode(v));last=m.index+v.length}parent.append(document.createTextNode(value.slice(last)));
+  let last=0;for(const m of value.matchAll(pattern)){parent.append(document.createTextNode(value.slice(last,m.index)));const v=m[0];if(v.startsWith('**')||v.startsWith('__')||v.startsWith('*')){parent.append(document.createTextNode(v.slice(v.startsWith('**')||v.startsWith('__')?2:1,v.startsWith('**')||v.startsWith('__')?-2:-1)))}else if(v.charCodeAt(0)===96){const n=document.createElement('code');n.textContent=v.slice(1,-1);parent.append(n)}else parent.append(document.createTextNode(v));last=m.index+v.length}parent.append(document.createTextNode(value.slice(last)));
  };
  out.replaceChildren();let list=null;let math=null;
  for(const line of String(text).split(/\r?\n/)){
