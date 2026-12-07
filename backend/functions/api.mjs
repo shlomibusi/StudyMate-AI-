@@ -42,7 +42,8 @@ async function ai(action,text,settings){
  }while(page);
  const available=models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')&&/^models\/gemini-[\w.-]*flash[\w.-]*$/i.test(m.name)&&!/(image|audio|tts|live|preview|experimental|exp-)/i.test(m.name));
  const preferred=process.env.GEMINI_MODEL;
- const candidates=available.filter(m=>!preferred||m.name==='models/'+preferred||m.name===preferred).sort((a,b)=>Number(!a.name.includes('lite'))-Number(!b.name.includes('lite'))||b.name.localeCompare(a.name,undefined,{numeric:true}));
+ const preferredName=preferred?(preferred.startsWith('models/')?preferred:'models/'+preferred):'';
+ const candidates=available.sort((a,b)=>Number(b.name===preferredName)-Number(a.name===preferredName)||Number(!a.name.includes('lite'))-Number(!b.name.includes('lite'))||b.name.localeCompare(a.name,undefined,{numeric:true}));
  if(!candidates.length)fail(503,'Gemini: לא נמצא מודל Flash מתאים. בדוק זמינות מודלים והגדרת GEMINI_MODEL');
  let status=503,lastReason='unavailable';
  for(const model of [...candidates,...candidates.slice(0,1)].slice(0,3)){
@@ -54,8 +55,9 @@ async function ai(action,text,settings){
   }
   if(!res.ok){lastReason='HTTP '+status;console.error('Gemini status',status,model.name);}
   if(![404,429,500,502,503,504].includes(status))break;
+  if([500,502,503,504].includes(status)&&deadline-Date.now()>4500)await new Promise(resolve=>setTimeout(resolve,500));
  }
- fail(status===429?429:502,status===429?'מכסת Gemini מוצתה זמנית. נסה שוב מאוחר יותר.':'Gemini: '+(action==='summary'?'יצירת הסיכום':action==='quiz'?'יצירת המבחן':'יצירת התוכן')+' נכשלה ('+lastReason+'). נסה שוב.');
+ fail(status===429?429:status===503?503:502,status===503?'Gemini עמוס או אינו זמין זמנית גם לאחר ניסיונות חוזרים. נסה שוב בעוד מספר דקות.':status===429?'מכסת Gemini מוצתה זמנית. נסה שוב מאוחר יותר.':'Gemini: '+(action==='summary'?'יצירת הסיכום':action==='quiz'?'יצירת המבחן':'יצירת התוכן')+' נכשלה ('+lastReason+'). נסה שוב.');
  }
  if(settings.image)fail(503,'ניתוח תמונות דורש Gemini');
  if(process.env.AI_PROVIDER!=='openai')fail(503,'ספק AI לא נתמך');
