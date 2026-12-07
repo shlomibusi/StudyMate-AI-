@@ -15,6 +15,7 @@ async function limit(sql,scope,seconds,max){
  const [r]=await sql`INSERT INTO usage_limits(scope,bucket,hits) VALUES (${scope},${bucket},1) ON CONFLICT(scope,bucket) DO UPDATE SET hits=usage_limits.hits+1 RETURNING hits`;
  if(r.hits>max)fail(429,'חרגת ממגבלת השימוש. נסה שוב מאוחר יותר.');
 }
+const geminiModelCache=new Map();
 async function ai(action,text,settings){
  const languagePolicy=settings.image?'':'חובה לכתוב את כל ההסברים והמשפטים בעברית טבעית ותקינה. לפני החזרת התשובה בדוק כל מילה ותקן כל אות בערבית, סינית או כתב זר אחר. אין לערבב כתבים בתוך מילה. אל תערבב אותיות זרות בתוך מילים בעברית. אנגלית מותרת רק למונחים מקצועיים, שמות וקוד; נוסחאות מותרות. תרגם פרוזה משפות אחרות לעברית. שמור מפתחות JSON באנגלית. ';
  const task=settings.task || (action==='summary'?'החזר JSON עם summary כמחרוזת בעברית. '+({short:'סיכום תמציתי, יעד של 500–800 מילים',medium:'סיכום מפורט, יעד של 2000–3000 מילים',long:'סיכום לימודי מקיף ומעמיק, שאף ל-5000–10000 מילים כאשר המקור מספיק עשיר. כסה את כל הנושאים המרכזיים לפי סדר הגיוני, עם כותרות ותתי כותרות, הגדרות, הסברים מפורטים, קשרים בין מושגים, דוגמאות מהמקור ונקודות למבחן. אל תמציא מידע ואל תחזור על תוכן רק כדי להאריך.'}[settings.length]) : 'החזר JSON עם questions: בדיוק '+settings.count+' שאלות שונות, כל אחת עם question, options (4 מחרוזות שונות), correct (אינדקס 0-3), explanation קצר בעברית. '+(settings.difficulty==='hard'?'שאלות קשות של הבנה, יישום והסקה':settings.difficulty==='medium'?'שאלות בינוניות של הבנה ויישום':'שאלות קלות של ידע והבנה בסיסית'));
@@ -33,7 +34,19 @@ async function ai(action,text,settings){
  }
  const preferred=process.env.GEMINI_MODEL;
  const preferredName=preferred?(preferred.startsWith('models/')?preferred:'models/'+preferred):'';
- const candidates=[...new Set([preferredName,'models/gemini-2.5-flash-lite','models/gemini-2.5-flash'].filter(Boolean))].map(name=>({name}));
+ let available=geminiModelCache.get(key);
+ if(!available||available.expires<Date.now()){
+  const models=[];let page='';
+  do{
+   const listing=await request(base+'models?pageSize=100'+(page?'&pageToken='+encodeURIComponent(page):''),{},5000);
+   if(!listing.ok)fail(503,'Gemini: לא ניתן לקבל רשימת מודלים זמינים (HTTP '+listing.status+')');
+   const data=await listing.json();models.push(...(data.models||[]));page=data.nextPageToken||'';
+  }while(page&&deadline-Date.now()>8000);
+  available={expires:Date.now()+300000,models:models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')&&/^models\/gemini-[\w.-]*flash[\w.-]*$/i.test(m.name)&&!/(image|audio|tts|live|experimental|exp-)/i.test(m.name))};
+  geminiModelCache.clear();geminiModelCache.set(key,available);
+ }
+ const candidates=[...available.models].sort((a,b)=>Number(b.name===preferredName)-Number(a.name===preferredName)||Number(/preview/i.test(a.name))-Number(/preview/i.test(b.name))||Number(!a.name.includes('lite'))-Number(!b.name.includes('lite'))||b.name.localeCompare(a.name,undefined,{numeric:true}));
+ if(!candidates.length)fail(503,'Gemini: לא נמצא מודל Flash זמין');
  let status=503,lastReason='unavailable';
  for(const model of [...candidates,...candidates.slice(0,1)].slice(0,3)){
   if(deadline-Date.now()<3000)break;
@@ -42,6 +55,7 @@ async function ai(action,text,settings){
   if(res.ok){
    try{const candidate=(await res.json()).candidates?.[0];const output=candidate?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('').trim();if(!output||candidate.finishReason==='MAX_TOKENS'||(candidate.finishReason&&candidate.finishReason!=='STOP'))throw Error('incomplete');if(action==='summary'){if(!validHebrewOutput(output))console.warn('Gemini summary language warning');return {summary:output}};const parsed=JSON.parse(output.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('invalid');if(action==='quiz'&&(!validQuiz(parsed.questions)||parsed.questions.length!==settings.count))throw Error('quiz structure');if(!settings.image&&!validHebrewOutput(parsed))console.warn('Gemini structured language warning');return parsed}catch(e){status=502;lastReason=e.message==='incomplete'?'incomplete':e.message==='quiz structure'?'quiz structure':'invalid JSON';console.error('Gemini invalid response',model.name,lastReason);continue}
   }
+  if(status===404)geminiModelCache.delete(key);
   if(!res.ok){lastReason='HTTP '+status;console.error('Gemini status',status,model.name);}
   if(![404,429,500,502,503,504].includes(status))break;
   if([500,502,503,504].includes(status)&&deadline-Date.now()>4500)await new Promise(resolve=>setTimeout(resolve,500));
