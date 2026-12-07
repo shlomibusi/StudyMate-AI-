@@ -47,7 +47,7 @@ document.addEventListener('click',run(async e=>{const g=e.target.closest('[data-
 api('me').then(d=>d.user?enter(d.user):null).catch(e=>$('#authStatus').textContent=e.message);
 
 const speechSupported='speechSynthesis' in window&&'SpeechSynthesisUtterance' in window;
-let speechText='',speechChunks=[],speechIndex=0,speechOffset=0,speechVersion=0,speechActive=false,speechPaused=false,speechUtterance=null,speechTimer=null,speechRetries=0,speechLastProgress=0,speechLastKeepAlive=0;
+let speechText='',speechChunks=[],speechIndex=0,speechOffset=0,speechVersion=0,speechActive=false,speechPaused=false,speechUtterance=null,speechTimer=null,speechRetries=0,speechLastProgress=0;
 function clearSpeechTimer(){clearInterval(speechTimer);speechTimer=null}
 function stopSpeech(message=''){
  speechVersion++;speechActive=false;speechPaused=false;speechUtterance=null;clearSpeechTimer();
@@ -68,19 +68,19 @@ function speakNext(version){
  const lang=/[\u0590-\u05ff]/.test(chunk)?'he':'en';
  const voices=window.speechSynthesis.getVoices(),voice=voices.find(v=>v.localService&&v.lang.toLowerCase().startsWith(lang))||voices.find(v=>v.lang.toLowerCase().startsWith(lang));
  if(voice)u.voice=voice;u.lang=voice?.lang||(lang==='he'?'he-IL':'en-US');u.rate=Number($('#speechRate').value);
- speechUtterance=u;speechLastProgress=Date.now();speechLastKeepAlive=Date.now();$('#speechStatus').textContent='מקריא חלק '+(speechIndex+1)+' מתוך '+speechChunks.length;
+ speechUtterance=u;speechLastProgress=Date.now();$('#speechStatus').textContent='מקריא חלק '+(speechIndex+1)+' מתוך '+speechChunks.length;
  const current=()=>version===speechVersion&&speechUtterance===u&&speechActive;
  u.onstart=()=>{if(current())speechLastProgress=Date.now()};
  u.onboundary=e=>{if(!current())return;speechLastProgress=Date.now();if(Number.isInteger(e.charIndex)&&e.charIndex>=0&&e.charIndex<chunk.length)speechOffset=Math.max(speechOffset,base+e.charIndex)};
- u.onend=()=>{if(!current())return;clearSpeechTimer();speechUtterance=null;speechIndex++;speechOffset=0;speechRetries=0;setTimeout(()=>speakNext(version),60)};
+ u.onend=()=>{if(!current())return;clearSpeechTimer();speechUtterance=null;speechIndex++;speechOffset=0;speechRetries=0;speakNext(version)};
  u.onerror=e=>{if(!current())return;if(speechPaused){clearSpeechTimer();speechUtterance=null;return}if(['not-allowed','language-unavailable','voice-unavailable'].includes(e.error)){stopSpeech('לא ניתן להפעיל את הקול המתאים. בדוק את הגדרות הקול.');return}retrySpeech(version)};
- clearSpeechTimer();speechTimer=setInterval(()=>{if(!current()||speechPaused)return;const synth=window.speechSynthesis;const now=Date.now();if(synth.paused)synth.resume();if(synth.speaking&&now-speechLastKeepAlive>=4000){speechLastKeepAlive=now;synth.pause();synth.resume()}if(!synth.speaking&&!synth.pending&&now-speechLastProgress>2500){retrySpeech(version);return}if(now-speechLastProgress>Math.max(10000,chunk.length*220/u.rate))retrySpeech(version)},1000);
+ clearSpeechTimer();speechTimer=setInterval(()=>{if(!current()||speechPaused)return;const synth=window.speechSynthesis;const now=Date.now();if(synth.paused)synth.resume();if(!synth.speaking&&!synth.pending&&now-speechLastProgress>2500){retrySpeech(version);return}if(now-speechLastProgress>Math.max(10000,chunk.length*220/u.rate))retrySpeech(version)},1000);
  window.speechSynthesis.resume();window.speechSynthesis.speak(u);
 }
 $('#speechPlay').disabled=true;
 $('#speechPlay').onclick=()=>{
  if(!speechSupported||!speechText.trim())return;
- stopSpeech();speechChunks=speechText.replace(/[*#_\x60]/g,'').match(/[^\s][\s\S]{0,59}(?=\s|$)|\S{1,60}/g)||[];
+ stopSpeech();speechChunks=speechText.replace(/[*#_\x60]/g,'').match(/[^\s][\s\S]{0,139}(?=\s|$)|\S{1,140}/g)||[];
  if(!speechChunks.length)return;
  speechIndex=0;speechOffset=0;speechRetries=0;speechActive=true;$('#speechPause').disabled=false;$('#speechStop').disabled=false;
  speakNext(speechVersion);
