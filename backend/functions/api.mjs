@@ -3,7 +3,7 @@ import {neon} from '@neondatabase/serverless';
 import {getStore} from '@netlify/blobs';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {digest,token,hashPassword,verifyPassword,validQuiz,gradeQuestions} from '../../lib/security.mjs';
+import {digest,token,hashPassword,verifyPassword,validQuiz,gradeQuestions} from '../lib/security.mjs';
 const require=createRequire(import.meta.url);
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}});
