@@ -1,4 +1,4 @@
-import {getConnectionString} from '@netlify/database';
+import {getConnectionString,getDatabase} from '@netlify/database';
 import {neon} from '@neondatabase/serverless';
 import {getStore} from '@netlify/blobs';
 import {randomUUID} from 'node:crypto';
@@ -91,7 +91,9 @@ export default async function handler(req,context){
  const url=new URL(req.url), action=url.searchParams.get('action')||'me', method=req.method;
  if(!['GET','POST'].includes(method))fail(405,'פעולה לא נתמכת');
  if(method==='POST'&&req.headers.get('origin')!==url.origin)fail(403,'מקור בקשה לא מורשה');
- const sql=neon(await getConnectionString());
+ const connectionString=await getConnectionString();
+ const local=['localhost','127.0.0.1','[::1]'].includes(new URL(connectionString).hostname);
+ const sql=local?localSql(getDatabase({connectionString})):neon(connectionString);
  if(action==='health'&&method==='GET'){const [r]=await sql`SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users','sessions','documents','summaries','quizzes','questions','answers','usage_limits')`;if(r.count!==8)fail(503,'מיגרציות מסד הנתונים טרם הושלמו');return json({database:true,tables:8})}
  const session=(req.headers.get('cookie')||'').match(/(?:^|;\s*)sm_session=([a-f0-9]{64})(?:;|$)/)?.[1];
  const [user]=session?await sql`SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=${digest(session)} AND s.expires_at>now()`:[];
@@ -302,4 +304,26 @@ export default async function handler(req,context){
  if(action==='clearHistory'&&method==='POST'){await sql`DELETE FROM quizzes WHERE user_id=${uid} AND submitted_at IS NOT NULL`;await sql`DELETE FROM study_items WHERE user_id=${uid} AND kind='openGrade'`;return json({ok:true})}
  fail(404,'פעולה לא נמצאה');
  }catch(e){if(!e.status)console.error('StudyMate error',e.code||e.name);return json({error:e.status?e.message:'שגיאת שרת. בדוק את הגדרות השירות.'},e.status||500)}
+}
+
+// Use the native PostgreSQL pool locally, keeping the existing production driver.
+function localSql(db){
+ const sql=(strings,...values)=>{
+  const statement=strings.reduce((acc,part,i)=>acc+(i?'$'+i:'')+part,'');
+  return {statement,values,then(resolve,reject){
+   return db.pool.query(statement,values).then(r=>r.rows).then(resolve,reject);
+  }};
+ };
+ sql.transaction=async queries=>{
+  const client=await db.pool.connect();
+  try{
+   await client.query('BEGIN');
+   const results=[];
+   for(const q of queries)results.push((await client.query(q.statement,q.values)).rows);
+   await client.query('COMMIT');
+   return results;
+  }catch(e){await client.query('ROLLBACK');throw e}
+  finally{client.release()}
+ };
+ return sql;
 }
