@@ -96,6 +96,7 @@ export default async function handler(req,context){
  if(method==='POST'&&req.headers.get('origin')!==url.origin)fail(403,'מקור בקשה לא מורשה');
  const connectionString=await getConnectionString();
  const local=['localhost','127.0.0.1','[::1]'].includes(new URL(connectionString).hostname);
+ if(process.env.NETLIFY_DEV==='true'||process.env.CONTEXT==='dev')console.info('StudyMate database transport',local?'local pool':'remote Neon HTTP');
  const sql=local?localSql(getDatabase({connectionString})):neon(connectionString);
  if(action==='health'&&method==='GET'){const [r]=await sql`SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users','sessions','documents','summaries','quizzes','questions','answers','usage_limits')`;if(r.count!==8)fail(503,'מיגרציות מסד הנתונים טרם הושלמו');return json({database:true,tables:8})}
  const session=(req.headers.get('cookie')||'').match(/(?:^|;\s*)sm_session=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -312,7 +313,7 @@ export default async function handler(req,context){
  }
  if(action==='clearHistory'&&method==='POST'){await sql`DELETE FROM quizzes WHERE user_id=${uid} AND submitted_at IS NOT NULL`;await sql`DELETE FROM study_items WHERE user_id=${uid} AND kind='openGrade'`;return json({ok:true})}
  fail(404,'פעולה לא נמצאה');
- }catch(e){if(!e.status)console.error('StudyMate error',e.code||e.name);return json({error:e.status?e.message:'שגיאת שרת. בדוק את הגדרות השירות.'},e.status||500)}
+ }catch(e){if(!e.status){console.error('StudyMate error',e.code||e.name);if(process.env.NETLIFY_DEV==='true'||process.env.CONTEXT==='dev'){const message=String(e.message||'').replace(/(?:postgres(?:ql)?:\/\/|https?:\/\/)[^\s]+/gi,'[redacted URL]').replace(/password\s*[:=]\s*\S+/gi,'password=[redacted]');console.error('StudyMate local database detail',message.slice(0,500));}}return json({error:e.status?e.message:'שגיאת שרת. בדוק את הגדרות השירות.'},e.status||500)}
 }
 
 // Use the native PostgreSQL pool locally, keeping the existing production driver.
