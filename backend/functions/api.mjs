@@ -144,22 +144,31 @@ async function generateStudyContent(action,source,settings){
  const opts={...settings,deadline};
  if((action==='quiz'||settings.kind==='open')&&settings.count>=5){
   const original=JSON.parse(source),count=settings.count,open=settings.kind==='open';
-  const task=settings.task.replace('בדיוק '+count+' שאלות','בדיוק 5 שאלות');
-  const make=(i,previous=[])=>ai(action,JSON.stringify({...original,previousQuestions:[...(original.previousQuestions||[]),...previous],batch:i+1}),{...opts,count:5,task:task+' קבוצה '+(i+1)+' מתוך '+(count/5)+'. בחר נושאים מגוונים והימנע מחזרה.'});
-  const parts=await parallelParts(Array.from({length:count/5},(_,i)=>i),i=>make(i));
-  const questions=[],modelAnswers=[],seen=new Set();
-  const prior=(original.previousQuestions||[]).filter(q=>typeof q==='string');
-  const key=q=>(open?q:q.question).normalize('NFKC').replace(/[^\p{L}\p{N}]/gu,'').toLowerCase();
-  for(let i=0;i<parts.length;i++){
-   let part=parts[i];
-   const valid=p=>Array.isArray(p.questions)&&p.questions.length===5&&(!open||(p.questions.every(q=>typeof q==='string'&&q.trim())&&Array.isArray(p.modelAnswers)&&p.modelAnswers.length===5&&p.modelAnswers.every(a=>typeof a==='string'&&a.trim())));
-   const wording=q=>open?q:q.question;
-   const unique=p=>valid(p)&&new Set(p.questions.map(key)).size===5&&!p.questions.some((q,j)=>seen.has(key(q))||[...prior,...questions.map(wording),...p.questions.slice(0,j).map(wording)].some(other=>nearDuplicate(wording(q),other)));
-   if(!unique(part))part=await make(i,questions.map(q=>open?q:q.question));
-   if(!unique(part))fail(502,'נוצרו שאלות כפולות או לא תקינות. נסה שוב.');
-   for(const q of part.questions){seen.add(key(q));questions.push(q)}
-   if(open)modelAnswers.push(...part.modelAnswers);
+  const questions=[],modelAnswers=[],prior=(original.previousQuestions||[]).filter(q=>typeof q==='string');
+  const wording=q=>open?q:q.question;
+  const make=(i,n)=>ai(action,JSON.stringify({...original,previousQuestions:[...prior,...questions.map(wording)],batch:i+1}),{...opts,count:n,task:settings.task.replace('בדיוק '+count+' שאלות','בדיוק '+n+' שאלות')+' קבוצה '+(i+1)+'. בחר נושאים מגוונים והימנע מחזרה.'});
+  const accept=(part,strictHistory)=>{
+   if(!Array.isArray(part?.questions))return;
+   for(let j=0;j<part.questions.length&&questions.length<count;j++){
+    const q=part.questions[j],answer=part.modelAnswers?.[j];
+    if(open?(typeof q!=='string'||!q.trim()||typeof answer!=='string'||!answer.trim()):!validQuiz([q]))continue;
+    const w=wording(q);
+    if(questions.some(other=>nearDuplicate(w,wording(other))))continue;
+    if(strictHistory&&prior.some(other=>nearDuplicate(w,other)))continue;
+    questions.push(q);if(open)modelAnswers.push(answer);
+   }
+  };
+  const parts=await parallelParts(Array.from({length:count/5},(_,i)=>i),i=>make(i,5).catch(e=>{console.warn('Quiz batch failed',i,e.message);return null}));
+  for(const part of parts)accept(part,true);
+  // Prefer fresh questions; on limited material allow prior-test overlap, never duplicates within this test.
+  for(let round=0;questions.length<count&&round<3&&deadline-Date.now()>10000;round++){
+   const missing=count-questions.length;
+   const sizes=Array.from({length:Math.ceil(missing/5)},(_,i)=>Math.min(5,missing-i*5));
+   const extra=await parallelParts(sizes,(n,i)=>make(count/5+round*4+i,n).catch(e=>{console.warn('Quiz refill failed',e.message);return null}));
+   for(const part of extra)accept(part,round===0);
+   if(round>=1)for(const part of parts)accept(part,false);
   }
+  if(questions.length!==count)fail(502,'לא הצלחנו להשלים את מספר השאלות הייחודיות המבוקש. נסה פחות שאלות או חומר לימוד רחב יותר.');
   return open?{questions,modelAnswers}:{questions};
  }
  if(settings.kind==='openGrade'&&settings.grading>5){
