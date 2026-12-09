@@ -101,21 +101,60 @@ async function parallelParts(items,work){
  }
  return results;
 }
+// Conservative local similarity checks: never discard distinct numbers or negations.
+const duplicateKey=value=>String(value).normalize('NFKC').toLowerCase().replace(/[\u0591-\u05bd\u05bf-\u05c7]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function nearDuplicate(a,b){
+ const x=duplicateKey(a),y=duplicateKey(b);
+ if(x===y)return true;
+ const numbers=t=>(t.match(/\d+/g)||[]).join(',');
+ if(numbers(x)!==numbers(y))return false;
+ const neg=t=>(t.match(/(?:^| )(?:לא|אין|אינו|אינה|בלי|ללא|not|never)(?= |$)/g)||[]).join(',');
+ if(neg(x)!==neg(y))return false;
+ const tokens=t=>new Set(t.split(' ').filter(Boolean));
+ const u=tokens(x),v=tokens(y);
+ if(Math.min(u.size,v.size)<5)return false;
+ const common=[...u].filter(w=>v.has(w)).length;
+ return common/Math.max(u.size,v.size)>=0.85;
+}
+function cleanSummary(parts){
+ const seen=new Set(),output=[];
+ for(const part of parts){
+  let fenced=false;
+  const lines=String(part).split('\n');
+  for(const line of lines){
+   if(/^\s*(?:\x60{3}|~~~)/.test(line)){fenced=!fenced;output.push(line);continue}
+   if(fenced||/^\s*(?:\||[-*+] |[0-9]+[.)] |\$|\\)/.test(line)||/[=<>±×÷]/.test(line)){output.push(line);continue}
+   const heading=/^\s*#{1,6}\s+/.test(line);
+   const key=line.trim().replace(/\s+/g,' ');
+   if(!key){if(output.at(-1)!=='')output.push('');continue}
+   // Only remove identical substantial prose, not examples, formulas or short labels.
+   if(!heading&&key.length>=90){if(seen.has(key))continue;seen.add(key)}
+   // Repeated adjacent headings are redundant; distant headings may organize distinct content.
+   if(heading&&output.filter(x=>x.trim()).at(-1)?.trim()===key)continue;
+   output.push(line);
+  }
+  output.push('');
+ }
+ return output.join('\n').trim();
+}
+
 async function generateStudyContent(action,source,settings){
  if(!settings.background||(process.env.AI_PROVIDER||'gemini')!=='gemini')return ai(action,source,settings);
  const deadline=Date.now()+240000;
  const opts={...settings,deadline};
- if((action==='quiz'||settings.kind==='open')&&settings.count>5){
+ if((action==='quiz'||settings.kind==='open')&&settings.count>=5){
   const original=JSON.parse(source),count=settings.count,open=settings.kind==='open';
   const task=settings.task.replace('בדיוק '+count+' שאלות','בדיוק 5 שאלות');
   const make=(i,previous=[])=>ai(action,JSON.stringify({...original,previousQuestions:[...(original.previousQuestions||[]),...previous],batch:i+1}),{...opts,count:5,task:task+' קבוצה '+(i+1)+' מתוך '+(count/5)+'. בחר נושאים מגוונים והימנע מחזרה.'});
   const parts=await parallelParts(Array.from({length:count/5},(_,i)=>i),i=>make(i));
   const questions=[],modelAnswers=[],seen=new Set();
+  const prior=(original.previousQuestions||[]).filter(q=>typeof q==='string');
   const key=q=>(open?q:q.question).normalize('NFKC').replace(/[^\p{L}\p{N}]/gu,'').toLowerCase();
   for(let i=0;i<parts.length;i++){
    let part=parts[i];
    const valid=p=>Array.isArray(p.questions)&&p.questions.length===5&&(!open||(p.questions.every(q=>typeof q==='string'&&q.trim())&&Array.isArray(p.modelAnswers)&&p.modelAnswers.length===5&&p.modelAnswers.every(a=>typeof a==='string'&&a.trim())));
-   const unique=p=>valid(p)&&new Set(p.questions.map(key)).size===5&&!p.questions.some(q=>seen.has(key(q)));
+   const wording=q=>open?q:q.question;
+   const unique=p=>valid(p)&&new Set(p.questions.map(key)).size===5&&!p.questions.some((q,j)=>seen.has(key(q))||[...prior,...questions.map(wording),...p.questions.slice(0,j).map(wording)].some(other=>nearDuplicate(wording(q),other)));
    if(!unique(part))part=await make(i,questions.map(q=>open?q:q.question));
    if(!unique(part))fail(502,'נוצרו שאלות כפולות או לא תקינות. נסה שוב.');
    for(const q of part.questions){seen.add(key(q));questions.push(q)}
@@ -138,9 +177,10 @@ async function generateStudyContent(action,source,settings){
   }
   const target=settings.length==='long'?'1250–2500':'1000–1500';
   const parts=await parallelParts(groups,({material,i})=>ai(action,material,{...opts,task:'החזר JSON עם summary כמחרוזת בעברית. סכם את מקטע '+(i+1)+' מתוך '+count+' בלבד. יעד '+target+' מילים כאשר החומר מספיק עשיר. שמור הגדרות, דוגמאות, נוסחאות וכותרות. אל תמציא מידע ואל תחזור על תוכן כדי להאריך.'}));
-  return {summary:parts.map(p=>p.summary).join('\n\n')};
+  return {summary:cleanSummary(parts.map(p=>p.summary))};
  }
- return ai(action,source,opts);
+ const result=await ai(action,source,opts);
+ return action==='summary'?{...result,summary:cleanSummary([result.summary])}:result;
 }
 export default async function handler(req,context,background=false){
  try{
