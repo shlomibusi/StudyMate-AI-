@@ -38,6 +38,7 @@ async function ai(action,text,settings){
  const preferred=process.env.GEMINI_MODEL;
  const preferredName=preferred?(preferred.startsWith('models/')?preferred:'models/'+preferred):'';
  let available=geminiModelCache.get(key);
+ if(preferredName&&(!available||available.expires<Date.now()))available={expires:Date.now()+300000,models:[{name:preferredName}]};
  if(!available||available.expires<Date.now()){
   const models=[];let page='';
   do{
@@ -70,7 +71,7 @@ async function ai(action,text,settings){
  let status=503,lastReason='unavailable';
  for(const model of [...candidates,...candidates.slice(0,1)].slice(0,3)){
   if(deadline-Date.now()<3000)break;
-  const res=await request(base+model.name+':generateContent',{method:'POST',body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{parts:[{text},...(settings.image?[{inlineData:settings.image}]:[])]}],generationConfig:{...(/gemini-2\.5-flash/i.test(model.name)?{thinkingConfig:{thinkingBudget:0}}:{}),responseMimeType:action==='summary'?'text/plain':'application/json',...(action==='quiz'?{responseSchema:{type:'OBJECT',required:['questions'],properties:{questions:{type:'ARRAY',minItems:settings.count,maxItems:settings.count,items:{type:'OBJECT',required:['question','options','correct','explanation'],properties:{question:{type:'STRING'},options:{type:'ARRAY',minItems:4,maxItems:4,items:{type:'STRING'}},correct:{type:'INTEGER',minimum:0,maximum:3},explanation:{type:'STRING'}}}}}}}:{}),...(settings.grading?{responseSchema:{type:'OBJECT',required:['feedback'],properties:{feedback:{type:'ARRAY',minItems:settings.grading,maxItems:settings.grading,items:{type:'OBJECT',required:['score','explanation','modelAnswer'],properties:{score:{type:'INTEGER',minimum:0,maximum:100},explanation:{type:'STRING'},modelAnswer:{type:'STRING'}}}}}}}:{}),maxOutputTokens:action==='summary'?(settings.length==='long'?32768:settings.length==='medium'?16384:4096):settings.count===20?16384:8192}})},action==='summary'&&settings.length==='long'?24000:Math.max(3000,deadline-Date.now()-6500));
+  const res=await request(base+model.name+':generateContent',{method:'POST',body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{parts:[{text},...(settings.image?[{inlineData:settings.image}]:[])]}],generationConfig:{...(/gemini-2\.5-flash/i.test(model.name)?{thinkingConfig:{thinkingBudget:0}}:{}),responseMimeType:action==='summary'?'text/plain':'application/json',...(action==='quiz'?{responseSchema:{type:'OBJECT',required:['questions'],properties:{questions:{type:'ARRAY',minItems:settings.count,maxItems:settings.count,items:{type:'OBJECT',required:['question','options','correct','explanation'],properties:{question:{type:'STRING'},options:{type:'ARRAY',minItems:4,maxItems:4,items:{type:'STRING'}},correct:{type:'INTEGER',minimum:0,maximum:3},explanation:{type:'STRING'}}}}}}}:{}),...(settings.grading?{responseSchema:{type:'OBJECT',required:['feedback'],properties:{feedback:{type:'ARRAY',minItems:settings.grading,maxItems:settings.grading,items:{type:'OBJECT',required:['score','explanation','modelAnswer'],properties:{score:{type:'INTEGER',minimum:0,maximum:100},explanation:{type:'STRING'},modelAnswer:{type:'STRING'}}}}}}}:{}),maxOutputTokens:action==='summary'?(settings.length==='long'?32768:settings.length==='medium'?16384:4096):settings.count===20?16384:8192}})},action==='summary'&&settings.length==='long'?24000:Math.max(1000,deadline-Date.now()-(settings.image?500:3500)));
   status=res.status;
   if(res.ok){
    try{const candidate=(await res.json()).candidates?.[0];const output=candidate?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('').trim();if(!output||candidate.finishReason==='MAX_TOKENS'||(candidate.finishReason&&candidate.finishReason!=='STOP'))throw Error('incomplete');if(action==='summary'){if(!validHebrewOutput(output))console.warn('Gemini summary language warning');const repaired=await repairLanguage(output,model);if(!validHebrewOutput(repaired))throw Error('language validation');return {summary:repaired}};const parsed=JSON.parse(output.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('invalid');if(action==='quiz'&&(!validQuiz(parsed.questions)||parsed.questions.length!==settings.count))throw Error('quiz structure');if(!settings.image&&!validHebrewOutput(parsed))console.warn('Gemini structured language warning');const repaired=settings.image?parsed:await repairLanguage(parsed,model);if(!settings.image&&!validHebrewOutput(repaired))throw Error('language validation');if(action==='quiz'&&(!validQuiz(repaired.questions)||repaired.questions.length!==settings.count))throw Error('quiz structure');return repaired}catch(e){status=502;lastReason=e.message==='incomplete'?'incomplete':e.message==='quiz structure'?'quiz structure':'invalid JSON';console.error('Gemini invalid response',model.name,lastReason);continue}
@@ -80,7 +81,7 @@ async function ai(action,text,settings){
   if(![404,429,500,502,503,504].includes(status))break;
   if([500,502,503,504].includes(status)&&deadline-Date.now()>4500)await new Promise(resolve=>setTimeout(resolve,500));
  }
- fail(status===429?429:status===503?503:502,status===503?'Gemini עמוס או אינו זמין זמנית גם לאחר ניסיונות חוזרים. נסה שוב בעוד מספר דקות.':status===429?'מכסת Gemini מוצתה זמנית. נסה שוב מאוחר יותר.':'Gemini: '+(action==='summary'?'יצירת הסיכום':action==='quiz'?'יצירת המבחן':'יצירת התוכן')+' נכשלה ('+lastReason+'). נסה שוב.');
+ fail(status===429?429:status===503?503:status===504?504:502,status===503?'Gemini עמוס או אינו זמין זמנית גם לאחר ניסיונות חוזרים. נסה שוב בעוד מספר דקות.':status===429?'מכסת Gemini מוצתה זמנית. נסה שוב מאוחר יותר.':'Gemini: '+(action==='summary'?'יצירת הסיכום':action==='quiz'?'יצירת המבחן':'יצירת התוכן')+' נכשלה ('+lastReason+'). נסה שוב.');
  }
  if(settings.image)fail(503,'ניתוח תמונות דורש Gemini');
  if(process.env.AI_PROVIDER!=='openai')fail(503,'ספק AI לא נתמך');
@@ -138,6 +139,55 @@ export default async function handler(req,context){
  const owned=async id=>{if(!uuid(id))fail(400,'מזהה לא תקין');const [d]=await sql`SELECT * FROM documents WHERE id=${id} AND user_id=${uid}`;if(!d)fail(404,'מסמך לא נמצא');return d};
  const store=()=>local?localDocumentStore():getStore({name:'studymate-documents-'+(process.env.CONTEXT||'dev')+'-'+(process.env.REVIEW_ID||process.env.BRANCH||'default'),consistency:'strong'});
 
+
+ // Each request generates one bounded part. Persist only server-generated results.
+ if(action==='generationStep'&&method==='POST'){
+  const d=await owned(b.id);
+  const kind=b.kind, length=b.length??'medium', count=b.count??5, difficulty=b.difficulty??'easy';
+  if(!['summary','quiz','open'].includes(kind)||!['short','medium','long'].includes(length)||![5,10,20].includes(count)||!['easy','medium','hard'].includes(difficulty))fail(400,'אפשרויות יצירה לא תקינות');
+  const total=kind==='summary'?({short:1,medium:4,long:10}[length]):count/5;
+  let job=b.job;
+  if(!job){
+   await limit(sql,'generation:'+uid,60,4);
+   job=randomUUID();
+   await sql`INSERT INTO generation_jobs(id,user_id,document_id,kind,settings,parts) VALUES (${job},${uid},${d.id},${kind},${JSON.stringify({length,count,difficulty})}::jsonb,'[]'::jsonb)`;
+  }
+  if(!uuid(job))fail(400,'מזהה יצירה לא תקין');
+  const [j]=await sql`SELECT * FROM generation_jobs WHERE id=${job} AND user_id=${uid} AND document_id=${d.id} AND created_at>now()-interval '1 hour'`;
+  if(!j||j.kind!==kind||j.settings.length!==length||j.settings.count!==count||j.settings.difficulty!==difficulty)fail(404,'תהליך יצירה לא נמצא');
+  const parts=j.parts,index=parts.length;
+  if(index>=total)return json({job,completed:total,total});
+  await limit(sql,'ai:'+uid,60,12);
+  let result;
+  if(kind==='summary'){
+   const start=Math.floor(d.body.length*index/total),end=Math.floor(d.body.length*(index+1)/total);
+   const material=d.body.slice(start,end);
+   const target=length==='short'?'500–800':length==='medium'?'500–750':'500–1000';
+   result=await ai('summary',material,{length:'short',task:'כתוב סיכום לימודי בעברית של המקטע המצורף בלבד, יעד '+target+' מילים אם החומר מספיק עשיר. זה חלק '+(index+1)+' מתוך '+total+'. השתמש בכותרות Markdown, הסברים ודוגמאות מהמקור. אל תמציא ואל תחזור על תוכן כדי להאריך.'});
+   if(typeof result.summary!=='string'||!result.summary.trim())fail(502,'מקטע סיכום לא תקין');
+  }else{
+   const previous=kind==='quiz'?await sql`SELECT prompt FROM questions JOIN quizzes ON quizzes.id=questions.quiz_id WHERE quizzes.user_id=${uid} AND quizzes.document_id=${d.id} ORDER BY quizzes.created_at DESC LIMIT 30`:await sql`SELECT payload FROM study_items WHERE user_id=${uid} AND document_id=${d.id} AND kind='open' ORDER BY created_at DESC LIMIT 10`;
+   const prior=previous.flatMap(x=>x.prompt?[x.prompt]:x.payload.questions||[]).slice(0,30);
+   const generated=parts.flatMap(x=>x.questions.map(q=>typeof q==='string'?q:q.question));
+   const source=JSON.stringify({material:d.body,previousQuestions:[...prior,...generated],variation:randomUUID()});
+   const level=({easy:'ידע והבנה',medium:'הבנה ויישום',hard:'ניתוח והסקה'}[difficulty]);
+   result=await ai(kind==='quiz'?'quiz':'study',source,{count:5,difficulty,task:kind==='quiz'?'החזר JSON עם questions: בדיוק 5 שאלות שונות עם question, options (4), correct (0-3), explanation. רמת קושי: '+level+'. אל תחזור על שאלות קודמות.':'החזר JSON עם questions: בדיוק 5 שאלות פתוחות שונות כמחרוזות, ו-modelAnswers: 5 תשובות לדוגמה באותו סדר. רמת קושי: '+level+'. אל תחזור על שאלות קודמות.'});
+   if(kind==='quiz'?(!validQuiz(result.questions)||result.questions.length!==5):(!Array.isArray(result.questions)||!Array.isArray(result.modelAnswers)||result.questions.length!==5||result.modelAnswers.length!==5||![...result.questions,...result.modelAnswers].every(x=>typeof x==='string'&&x.trim()&&x.length<=12000)))fail(502,'קבוצת שאלות לא תקינה');
+   const normalized=x=>x.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+   const all=[...generated,...result.questions.map(q=>typeof q==='string'?q:q.question)].map(normalized);
+   if(new Set(all).size!==all.length)fail(502,'נוצרו שאלות כפולות, נסה שוב');
+  }
+  const updated=await sql`UPDATE generation_jobs SET parts=parts||${JSON.stringify([result])}::jsonb WHERE id=${job} AND user_id=${uid} AND jsonb_array_length(parts)=${index} RETURNING id`;
+  if(!updated.length)fail(409,'המקטע כבר עובד');
+  return json({job,completed:index+1,total});
+ }
+ const completedGeneration=async(kind,d,settings)=>{
+  if(!uuid(b.job))fail(400,'מזהה יצירה לא תקין');
+  const [j]=await sql`SELECT * FROM generation_jobs WHERE id=${b.job} AND user_id=${uid} AND document_id=${d.id} AND kind=${kind} AND created_at>now()-interval '1 hour'`;
+  const total=kind==='summary'?({short:1,medium:4,long:10}[settings.length]):settings.count/5;
+  if(!j||j.parts.length!==total|| (kind==='summary'?j.settings.length!==settings.length:j.settings.count!==settings.count||j.settings.difficulty!==settings.difficulty))fail(409,'היצירה עדיין לא הושלמה');
+  return kind==='summary'?{summary:j.parts.map(x=>x.summary).join('\n\n')}: {questions:j.parts.flatMap(x=>x.questions),modelAnswers:j.parts.flatMap(x=>x.modelAnswers||[])};
+ };
  if(action==='studyTools'&&method==='POST'){
   const kind=b.kind;
   if(kind==='chatClear'){const d=await owned(b.id);await sql`DELETE FROM study_items WHERE user_id=${uid} AND document_id=${d.id} AND kind='chat'`;return json({ok:true})}
@@ -203,7 +253,7 @@ export default async function handler(req,context){
   }else fail(400,'פעולה לא תקינה');
   const zero={score:0,explanation:'התשובה אינה מכילה מענה משמעותי לשאלה.',modelAnswer:''};
   await limit(sql,'ai:'+uid,60,12);
-  const data=await ai('study',input,{task,count:20,grading:kind==='openGrade'?b.answers.length:0});
+  const data=kind==='open'&&b.job?await completedGeneration('open',d,{count:b.count,difficulty:b.difficulty}):await ai('study',input,{task,count:kind==='chat'?5:20,grading:kind==='openGrade'?b.answers.length:0});
   if(kind==='openGrade'&&Array.isArray(data.feedback)){data.feedback=data.feedback.map(x=>{if(!x||typeof x!=='object')return x;const score=typeof x.score==='string'&&/^\d{1,3}$/.test(x.score.trim())?Number(x.score):x.score;return {...x,score}})}
   const strings=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=12000);
   if(kind==='chat'){if(typeof data.answer!=='string'||!data.answer.trim()||data.answer.length>20000)fail(502,'תשובה לא תקינה');payload={question:b.question,answer:data.answer}}
@@ -282,7 +332,7 @@ export default async function handler(req,context){
    settings.task='החזר JSON עם questions: בדיוק '+settings.count+' שאלות שונות, כל אחת עם question, options (4 מחרוזות שונות), correct (אינדקס 0-3), explanation בעברית. רמת קושי: '+({easy:'ידע והבנה',medium:'הבנה ויישום',hard:'ניתוח והסקה'}[settings.difficulty])+'. אל תחזור על שאלות קודמות או ניסוחים מקבילים. גוון נושאים ומיקום התשובה הנכונה.';
   }
   await limit(sql,'ai:'+uid,60,12);
-  const data=await ai(action,source,settings);
+  const data=b.job?await completedGeneration(action,d,settings):await ai(action,source,settings);
   if(action==='summary'){
    if(typeof data.summary!=='string'||!data.summary.trim()||data.summary.length>180000)fail(502,'סיכום לא תקין');
    await sql`INSERT INTO summary_versions(document_id,variant,body) VALUES (${d.id},${settings.length},${data.summary}) ON CONFLICT(document_id,variant) DO UPDATE SET body=EXCLUDED.body,created_at=now()`;

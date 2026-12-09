@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS generation_jobs(id uuid PRIMARY KEY,user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,document_id uuid NOT NULL REFERENCES documents ON DELETE CASCADE,kind text NOT NULL CHECK(kind IN ('summary','quiz','open')),settings jsonb NOT NULL,parts jsonb NOT NULL DEFAULT '[]'::jsonb,created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS generation_jobs_user_idx ON generation_jobs(user_id,created_at);
