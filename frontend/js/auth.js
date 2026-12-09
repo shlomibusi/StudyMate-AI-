@@ -33,4 +33,4 @@ window.addEventListener('pageshow',e=>{if(e.persisted)resetLoginView()});
 $('#registerForm').onsubmit=e=>{e.preventDefault();auth('register')};
 $('#register').onclick=()=>{if(!authBusy){$('#registerEmail').value=$('#email').value;showAuth(true)}};
 $('#showLogin').onclick=()=>{if(!authBusy){$('#email').value=$('#registerEmail').value;showAuth(false)}};
-$('#logout').onclick=run(async()=>{stopSpeech();await api('logout',{});location.reload()});
+$('#logout').onclick=run(async()=>{stopSpeech();await api('logout',{});location.replace('/')});
