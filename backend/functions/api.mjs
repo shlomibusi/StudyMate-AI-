@@ -92,31 +92,55 @@ async function ai(action,text,settings){
  if(!res.ok)fail(502,'שירות AI אינו זמין כרגע');
  try{const parsed=JSON.parse((await res.json()).choices[0].message.content);if(!validHebrewOutput(parsed))throw Error('language validation');return parsed}catch{fail(502,'תשובת AI לא תקינה')}
 }
+// At most two concurrent Gemini requests per job; preserve original result order.
+async function parallelParts(items,work){
+ const results=new Array(items.length);
+ for(let i=0;i<items.length;i+=2){
+  const batch=await Promise.allSettled(items.slice(i,i+2).map((item,j)=>work(item,i+j)));
+  for(let j=0;j<batch.length;j++){if(batch[j].status==='rejected')throw batch[j].reason;results[i+j]=batch[j].value}
+ }
+ return results;
+}
 async function generateStudyContent(action,source,settings){
- if(!settings.background|| (process.env.AI_PROVIDER||'gemini')!=='gemini')return ai(action,source,settings);
+ if(!settings.background||(process.env.AI_PROVIDER||'gemini')!=='gemini')return ai(action,source,settings);
  const deadline=Date.now()+240000;
- if(action==='quiz'&&settings.count>5){
-  const original=JSON.parse(source),questions=[];
-  for(let i=0;i<settings.count;i+=5){
-   const part=await ai(action,JSON.stringify({...original,previousQuestions:[...original.previousQuestions,...questions.map(q=>q.question)]}),{...settings,deadline,count:5,task:settings.task.replace('בדיוק '+settings.count+' שאלות','בדיוק 5 שאלות')});
-   for(const q of part.questions){if(questions.some(p=>p.question.trim()===q.question.trim()))fail(502,'נוצרו שאלות כפולות. נסה שוב.');questions.push(q)}
+ const opts={...settings,deadline};
+ if((action==='quiz'||settings.kind==='open')&&settings.count>5){
+  const original=JSON.parse(source),count=settings.count,open=settings.kind==='open';
+  const task=settings.task.replace('בדיוק '+count+' שאלות','בדיוק 5 שאלות');
+  const make=(i,previous=[])=>ai(action,JSON.stringify({...original,previousQuestions:[...(original.previousQuestions||[]),...previous],batch:i+1}),{...opts,count:5,task:task+' קבוצה '+(i+1)+' מתוך '+(count/5)+'. בחר נושאים מגוונים והימנע מחזרה.'});
+  const parts=await parallelParts(Array.from({length:count/5},(_,i)=>i),i=>make(i));
+  const questions=[],modelAnswers=[],seen=new Set();
+  const key=q=>(open?q:q.question).normalize('NFKC').replace(/[^\p{L}\p{N}]/gu,'').toLowerCase();
+  for(let i=0;i<parts.length;i++){
+   let part=parts[i];
+   const valid=p=>Array.isArray(p.questions)&&p.questions.length===5&&(!open||(p.questions.every(q=>typeof q==='string'&&q.trim())&&Array.isArray(p.modelAnswers)&&p.modelAnswers.length===5&&p.modelAnswers.every(a=>typeof a==='string'&&a.trim())));
+   const unique=p=>valid(p)&&new Set(p.questions.map(key)).size===5&&!p.questions.some(q=>seen.has(key(q)));
+   if(!unique(part))part=await make(i,questions.map(q=>open?q:q.question));
+   if(!unique(part))fail(502,'נוצרו שאלות כפולות או לא תקינות. נסה שוב.');
+   for(const q of part.questions){seen.add(key(q));questions.push(q)}
+   if(open)modelAnswers.push(...part.modelAnswers);
   }
-  return {questions};
+  return open?{questions,modelAnswers}:{questions};
+ }
+ if(settings.kind==='openGrade'&&settings.grading>5){
+  const original=JSON.parse(source),groups=[];
+  for(let i=0;i<original.items.length;i+=5)groups.push(original.items.slice(i,i+5));
+  const parts=await parallelParts(groups,items=>ai(action,JSON.stringify({...original,items}),{...opts,count:items.length,grading:items.length,task:settings.task.replace('feedback בדיוק '+settings.grading,'feedback בדיוק '+items.length)}));
+  if(parts.some((p,i)=>!Array.isArray(p.feedback)||p.feedback.length!==groups[i].length))fail(502,'משוב לא תקין');
+  return {feedback:parts.flatMap(p=>p.feedback)};
  }
  if(action==='summary'&&settings.length!=='short'){
-  const count=settings.length==='long'?4:2,parts=[];
-  const chars=Array.from(source);
+  const count=settings.length==='long'?4:2,chars=Array.from(source),groups=[];
   for(let i=0;i<count;i++){
-   const start=Math.floor(chars.length*i/count),end=Math.floor(chars.length*(i+1)/count);
-   const material=chars.slice(start,end).join('');
-   if(!material.trim())continue;
-   const target=settings.length==='long'?'1250–2500':'1000–1500';
-   const part=await ai(action,material,{...settings,deadline,task:'החזר JSON עם summary כמחרוזת בעברית. סכם את מקטע '+(i+1)+' מתוך '+count+' בלבד. יעד '+target+' מילים כאשר החומר מספיק עשיר. שמור הגדרות, דוגמאות, נוסחאות וכותרות. אל תמציא מידע ואל תחזור על תוכן כדי להאריך.'});
-   parts.push(part.summary);
+   const material=chars.slice(Math.floor(chars.length*i/count),Math.floor(chars.length*(i+1)/count)).join('');
+   if(material.trim())groups.push({material,i});
   }
-  return {summary:parts.join('\n\n')};
+  const target=settings.length==='long'?'1250–2500':'1000–1500';
+  const parts=await parallelParts(groups,({material,i})=>ai(action,material,{...opts,task:'החזר JSON עם summary כמחרוזת בעברית. סכם את מקטע '+(i+1)+' מתוך '+count+' בלבד. יעד '+target+' מילים כאשר החומר מספיק עשיר. שמור הגדרות, דוגמאות, נוסחאות וכותרות. אל תמציא מידע ואל תחזור על תוכן כדי להאריך.'}));
+  return {summary:parts.map(p=>p.summary).join('\n\n')};
  }
- return ai(action,source,{...settings,deadline});
+ return ai(action,source,opts);
 }
 export default async function handler(req,context,background=false){
  try{
@@ -241,7 +265,7 @@ export default async function handler(req,context,background=false){
   }else fail(400,'פעולה לא תקינה');
   const zero={score:0,explanation:'התשובה אינה מכילה מענה משמעותי לשאלה.',modelAnswer:''};
   await limit(sql,'ai:'+uid,60,12);
-  const data=await ai('study',input,{task,count:20,grading:kind==='openGrade'?b.answers.length:0,background});
+  const data=await generateStudyContent('study',input,{task,kind,count:kind==='open'?b.count:20,grading:kind==='openGrade'?b.answers.length:0,background});
   if(kind==='openGrade'&&Array.isArray(data.feedback)){data.feedback=data.feedback.map(x=>{if(!x||typeof x!=='object')return x;const score=typeof x.score==='string'&&/^\d{1,3}$/.test(x.score.trim())?Number(x.score):x.score;return {...x,score}})}
   const strings=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=12000);
   if(kind==='chat'){if(typeof data.answer!=='string'||!data.answer.trim()||data.answer.length>20000)fail(502,'תשובה לא תקינה');payload={question:b.question,answer:data.answer}}
