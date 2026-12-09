@@ -13,3 +13,73 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "no-referrer"
     X-Frame-Options = "DENY"
+
+[[redirects]]
+  from = "/home"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/home/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/upload"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/upload/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/library"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/library/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/summary"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/summary/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/practice"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/practice/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/progress"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/progress/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/chat"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/chat/"
+  to = "/index.html"
+  status = 200
