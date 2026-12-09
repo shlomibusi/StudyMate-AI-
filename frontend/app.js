@@ -11,8 +11,35 @@ const variantLabels={short:'קצר',medium:'בינוני',long:'ארוך',legacy
 function render(){for(const [type,suffix] of [['multiple','Multiple'],['open','Open']]){const a=scores.filter(x=>x.type===type);$('#pCount'+suffix).textContent=a.length;$('#pAvg'+suffix).textContent=a.length?Math.round(a.reduce((n,x)=>n+Number(x.grade),0)/a.length):'—'}const avg=scores.length?Math.round(scores.reduce((a,b)=>a+Number(b.grade),0)/scores.length):'—';for(const id of ['statDocs'])$('#'+id).textContent=docs.length;for(const id of ['statQuizzes','pTests'])$('#'+id).textContent=scores.length;for(const id of ['statAvg','pAverage'])$('#'+id).textContent=avg;$('#pBest').textContent=scores.length?Math.max(...scores.map(s=>s.grade)):'—';const row=d=>'<div class="doc"><div class="docinfo">'+esc(d.name)+'</div><button class="link" data-open="'+esc(d.id)+'">פתיחה</button><button class="secondary" data-chat-doc="'+esc(d.id)+'">שאל שאלות על החומר</button><a class="link" href="/.netlify/functions/api?action=download&id='+encodeURIComponent(d.id)+'">הורדת מקור</a><button class="danger" data-delete="'+esc(d.id)+'">מחיקה</button></div>';$('#recentDocs').innerHTML=docs.slice(0,3).map(row).join('')||'אין מסמכים';const expanded=new Set([...$('#libraryList').querySelectorAll('details[open]')].map(e=>e.dataset.doc));$('#libraryList').innerHTML=docs.map(d=>'<article class="library-group">'+row(d)+((d.variants||[]).length?'<details class="library-fold" data-doc="'+esc(d.id)+'"'+(expanded.has(d.id)?' open':'')+'><summary>סיכומים שמורים ('+(d.variants||[]).length+')</summary><div class="library-versions">'+(d.variants||[]).map(v=>'<div class="doc summary-version"><div class="docinfo"><strong>'+esc(d.name)+' — סיכום '+esc(variantLabels[v])+'</strong></div><button class="secondary" data-open="'+esc(d.id)+'" data-variant="'+esc(v)+'">פתיחת סיכום</button><button class="secondary" data-summary-word="'+esc(d.id)+'" data-variant="'+esc(v)+'">Word</button><button class="secondary" data-summary-pdf="'+esc(d.id)+'" data-variant="'+esc(v)+'">PDF</button><button class="danger" data-delete-summary="'+esc(d.id)+'" data-variant="'+esc(v)+'">מחיקת סיכום</button></div>').join('')+'</div></details>':'<div class="library-no-summary">אין סיכומים שמורים</div>')+'</article>').join('')||'אין מסמכים';for(const id of ['summarySelect','quizSelect']){const e=$('#'+id),v=e.value;e.innerHTML=docs.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('');if(docs.some(d=>d.id===v))e.value=v}$('#history').innerHTML=scores.map(s=>'<div class="doc">'+esc(s.doc)+' — '+(s.type==='open'?'מבחן פתוח':'מבחן אמריקאי')+' — '+esc(s.grade)+'% <span class="muted">'+esc(new Date(s.date).toLocaleDateString('he-IL'))+'</span> <button class="secondary" data-exam="'+esc(s.id)+'">פתיחת מבחן</button></div>').join('')||'אין ציונים';let p=$('#pending');if(!p){p=document.createElement('div');p.id='pending';$('#practice .card').append(p)}p.innerHTML=quizzes.map(q=>'<button class="secondary" data-resume="'+esc(q.id)+'">המשך מבחן: '+esc(q.title)+'</button>').join('')}
 async function refresh(){({docs,scores,quizzes}=await api('list'));render()}
 async function enter(user){$('#account').textContent=user.email;await refresh();$('#auth').classList.add('hidden');$('#workspace').classList.remove('hidden');go('home')}
-async function auth(action){$('#authStatus').textContent='מתחבר...';try{const d=await api(action,{email:$('#email').value,password:$('#password').value});$('#password').value='';await enter(d.user);$('#authStatus').textContent=''}catch(e){$('#authStatus').textContent=e.message}}
-$('#authForm').onsubmit=e=>{e.preventDefault();auth('login')};$('#register').onclick=()=>{if($('#authForm').reportValidity())auth('register')};$('#logout').onclick=run(async()=>{stopSpeech();await api('logout',{});location.reload()});
+let authBusy=false;
+function showAuth(register,message=''){
+ $('#authForm').classList.toggle('hidden',register);
+ $('#registerForm').classList.toggle('hidden',!register);
+ $('#authTitle').textContent=register?'StudyMate AI – הרשמה':'StudyMate AI – התחברות';
+ $('#password').value='';$('#registerPassword').value='';$('#confirmPassword').value='';
+ $('#authStatus').textContent=message;
+ (register?$('#registerEmail'):$('#email')).focus();
+}
+async function auth(action){
+ if(authBusy)return;
+ const registering=action==='register',email=(registering?$('#registerEmail'):$('#email')).value,password=(registering?$('#registerPassword'):$('#password')).value;
+ if(registering&&password!==$('#confirmPassword').value){$('#authStatus').textContent='הסיסמאות אינן תואמות';return}
+ authBusy=true;
+ const button=registering?$('#registerSubmit'):$('#loginSubmit'),label=button.textContent;
+ const controls=[...$('#auth').querySelectorAll('input,button')];
+ controls.forEach(c=>c.disabled=true);button.textContent=registering?'מבצע הרשמה...':'מתחבר...';$('#authStatus').textContent='';
+ try{
+  const d=await api(action,{email,password});
+  if(registering){$('#email').value=email;showAuth(false,'ההרשמה בוצעה בהצלחה! כעת ניתן להתחבר למערכת.')}
+  else{$('#password').value='';await enter(d.user)}
+ }catch(e){$('#authStatus').textContent=e.message}
+ finally{authBusy=false;controls.forEach(c=>c.disabled=false);button.textContent=label}
+}
+$('#authForm').onsubmit=e=>{e.preventDefault();auth('login')};
+$('#registerForm').onsubmit=e=>{e.preventDefault();auth('register')};
+$('#register').onclick=()=>{if(!authBusy){$('#registerEmail').value=$('#email').value;showAuth(true)}};
+$('#showLogin').onclick=()=>{if(!authBusy){$('#email').value=$('#registerEmail').value;showAuth(false)}};
+$('#logout').onclick=run(async()=>{stopSpeech();await api('logout',{});location.reload()});
 let uploading=false;async function upload(file){if(!file||uploading)return;if(file.size>4000000)throw Error('בחר קובץ עד 4MB');const image=/\.(jpe?g|png|webp)$/i.test(file.name),status=$('#pdfNotice');uploading=true;$('#file').disabled=true;status.classList.remove('hidden');status.textContent=image?'Gemini מנתח את התמונה ומחלץ את חומר הלימוד...':'הקובץ מועלה...';try{const f=new FormData();f.append('file',file);await api('upload',f);await refresh();go('library');toast(image?'התמונה וחומר הלימוד נשמרו':'הקובץ נשמר')}finally{uploading=false;$('#file').disabled=false;status.classList.add('hidden');status.textContent=''}}
 $('#file').onchange=run(async e=>{try{await upload(e.target.files[0])}finally{e.target.value=''}});$('#drop').ondragover=e=>e.preventDefault();$('#drop').ondrop=run(e=>{e.preventDefault();return upload(e.dataTransfer.files[0])});$('#saveManual').onclick=run(()=>upload(new File([$('#manualText').value],($('#manualTitle').value||'סיכום')+'.txt',{type:'text/plain'})));$('#loadExample').onclick=()=>{$('#manualTitle').value='מערכות הפעלה';$('#manualText').value='מערכת הפעלה מנהלת את משאבי המחשב. תהליך הוא תוכנית בביצוע. תהליכון הוא יחידת ביצוע בתוך תהליך. זיכרון וירטואלי מאפשר הפרדה בין כתובות לוגיות לפיזיות.'};
 function renderSummaryMarkup(out,text){
