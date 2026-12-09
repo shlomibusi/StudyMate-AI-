@@ -1,0 +1,35 @@
+
+@media screen and (min-width:701px) and (min-height:501px), screen and (min-width:901px){
+#workspace main{font-size:15px}
+#workspace .page .card{padding:20px}
+#workspace .page h2{font-size:20px;line-height:1.4;margin-bottom:12px}
+#workspace .page h3{font-size:17px}
+#workspace .page .toolbar{gap:10px;margin:12px 0;align-items:center}
+#workspace .page .toolbar>button{font-size:14px;padding:9px 16px;min-height:42px}
+#workspace .page .field{padding:9px 12px;min-height:42px}
+#workspace #summary .generation-toolbar{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);align-items:end}
+#workspace #summaryExportControls:not(.hidden){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#workspace #summaryExportControls button{font-size:0;min-height:42px;padding:8px}
+#exportWord::after{content:'↓ Word';font-size:16px}
+#exportPdf::after{content:'↓ הורדת PDF';font-size:16px}
+#workspace #speechControls:not(.hidden){display:grid;grid-template-columns:repeat(3,56px) minmax(120px,180px);align-items:center;gap:12px;padding:20px;border:1px solid var(--line);border-radius:14px;width:100%;max-width:100%;justify-content:center}
+#speechControls::before{content:'הקראת הסיכום';grid-column:1/-1;font-size:17px;font-weight:700;text-align:right}
+#workspace #speechControls button{font-size:0;width:56px;height:56px;padding:0;border-radius:10px}
+#speechPlay{background:var(--blue);color:white}
+#speechPlay::after{content:'▶';font-size:19px}
+#speechPause::after{content:'Ⅱ';font-size:20px}
+#speechPause[data-paused="true"]::after{content:'▶'}
+#speechStop::after{content:'■';font-size:17px}
+#workspace #speechControls label{font-size:0;min-width:0}
+#workspace #speechRate{font-size:14px;width:100%;min-height:44px}
+#speechStatus{grid-column:1/-1;font-size:14px;text-align:center}
+#workspace #summaryOutput.summarytext{max-height:none;overflow:visible;scrollbar-gutter:auto;padding:18px 0;border:0;border-top:1px solid var(--line);border-radius:0;font-size:18px;line-height:1.75;max-width:none;margin-inline:0}
+#workspace #summaryOutput h2,#workspace #summaryOutput h3,#workspace #summaryOutput h4,#workspace #summaryOutput h5,#workspace #summaryOutput h6{font-size:21px!important;line-height:1.45!important;margin:18px 0 8px!important;text-decoration:none!important}
+#workspace #summaryOutput h2{font-size:26px!important}
+#workspace #summaryOutput p{line-height:1.8;margin:9px 0}
+#workspace #summaryOutput pre{max-width:100%;overflow:auto}
+#workspace .question{padding:14px;margin:10px 0}
+#workspace .option{padding:10px 14px}
+#workspace .chat-bubble{font-size:15px;line-height:1.7}
+}
+@media screen and (min-width:701px) and (max-width:850px) and (min-height:501px){#workspace #summary .generation-toolbar{grid-template-columns:minmax(0,1fr)}}

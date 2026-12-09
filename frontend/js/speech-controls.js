@@ -1,0 +1,1 @@
+(()=>{const b=document.getElementById('speechPause');function sync(){b.dataset.paused=String(b.textContent.trim()==='המשך');b.setAttribute('aria-label',b.textContent.trim())}new MutationObserver(sync).observe(b,{childList:true,characterData:true,subtree:true});sync()})();

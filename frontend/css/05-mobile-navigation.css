@@ -1,0 +1,22 @@
+
+#mobileBottomNav,.mobile-upload-icon,.mobile-upload-title{display:none}
+@media screen and (max-width:700px), screen and (max-height:500px) and (max-width:900px) and (orientation:landscape){
+#mobileMenuToggle{display:none!important}
+#mobileBottomNav{position:fixed;bottom:0;left:0;right:0;z-index:25;background:var(--navy);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:8px 4px calc(8px + env(safe-area-inset-bottom));gap:2px}
+#mobileBottomNav .mobile-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;background:transparent;color:#d9e2f6;font-size:12px;font-weight:600;min-height:54px;padding:3px 0}
+#mobileBottomNav .mobile-tab.active{color:#b4a7ff}
+#mobileBottomNav .mobile-tab:focus-visible{outline:2px solid #b4a7ff;outline-offset:-2px}
+#workspace main{padding:20px 16px calc(94px + env(safe-area-inset-bottom))}
+#workspace .top{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin-bottom:16px}
+#workspace .top .pill{width:100%;justify-content:space-between;padding:6px 12px;min-height:44px;border-radius:12px}
+#workspace .top .pill .link{min-height:32px}
+#workspace .top h1{font-size:24px}
+#workspace .card{padding:16px;border-radius:17px}
+#upload .upload{padding:24px 12px;background:#f7f6fc;border:1.5px dashed #b9b7ef}
+#upload .upload .big,#upload .upload .desktop-upload-title,#upload .upload .desktop-upload-hint{display:none}
+#upload .mobile-upload-icon{display:block;color:var(--blue);margin:0 auto 12px;width:54px;height:54px}
+#upload .mobile-upload-title{display:block;font-size:17px;margin:0 0 16px}
+#upload .upload .primary{padding:12px 26px}
+.toast{bottom:calc(88px + env(safe-area-inset-bottom))}
+}
+@media print{#mobileBottomNav{display:none!important}}

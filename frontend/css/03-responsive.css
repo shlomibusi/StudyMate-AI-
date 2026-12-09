@@ -1,0 +1,77 @@
+
+/* Keep the desktop design; adapt layout to available screen width. */
+@media screen {
+ main,.page,.card,.grid2>*,.cards>*,.home-actions>*,.top>*,.hero>*,.chat-head>*,.doc>*{min-width:0}
+ .card,.question,.feedback,.docinfo,.chat-bubble,#account{overflow-wrap:anywhere}
+ .field,select,textarea,img,video{max-width:100%}
+ .grid2{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+ #home .grid2{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+ .cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #progressPage .cards.section{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #auth{width:calc(100% - 32px)}
+ #auth label{display:block;margin-bottom:12px}
+ #auth .toolbar button{width:100%}
+ #account{min-width:0}
+ .pill{max-width:100%}
+ .pill button{flex-shrink:0}
+ .generation-toolbar button{white-space:normal;height:auto;min-height:48px}
+ .summarytext pre,.question pre,.feedback pre,.chat-bubble pre{max-width:100%;overflow:auto;direction:ltr}
+ .summarytext table{display:block;max-width:100%;overflow-x:auto}
+ .toast{max-width:calc(100% - 32px);overflow-wrap:anywhere}
+ #nav .nav{white-space:normal;line-height:1.4}
+}
+@media screen and (max-width:1200px){
+ main{padding-inline:24px}
+ #home .grid2,.grid2{grid-template-columns:minmax(0,1fr)}
+ #practice .generation-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media screen and (min-width:901px) and (max-width:1100px){
+ aside{width:210px;padding-inline:12px}main{margin-right:210px}
+}
+@media screen and (min-width:701px) and (max-width:900px){
+ aside{width:172px;padding:20px 10px}.brand{font-size:20px;text-align:right;padding:10px 5px 22px}.brand:before{content:none}
+ .nav{justify-content:flex-start;padding:12px 9px;font-size:13px}main{margin-right:172px;padding:20px}
+}
+@media screen and (max-width:700px){
+ aside{top:auto;bottom:0;right:0;left:0;width:100%;height:auto;min-height:64px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));flex-direction:row}
+ aside .brand,aside .sidefoot{display:none}
+ #nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;width:100%;overflow:visible}
+ #nav .nav{min-width:0;width:100%;min-height:42px;margin:0;padding:5px 3px;font-size:11px;justify-content:center;text-align:center;line-height:1.25}
+ main{margin:0;padding:16px 14px calc(128px + env(safe-area-inset-bottom))}
+ .top{flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:18px}
+ .top h1{font-size:23px}.pill{font-size:12px;max-width:100%;border-radius:12px}
+ .card{padding:16px;border-radius:15px}
+ #home .hero{padding:20px}.hero-art{display:none}.hero h2{font-size:23px}
+ .cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+ .cards .card{padding:10px}.stat{font-size:24px}.statlabel{font-size:11px}.iconbox{width:34px;height:34px;font-size:18px;margin-bottom:8px}
+ #home .home-actions{gap:10px}.home-action{min-height:125px}
+ .primary,.secondary,.danger,.link,.option{min-height:44px}
+ .field{font-size:16px;min-height:44px}
+ .toolbar{gap:8px}.toolbar>button{flex:1 1 135px}
+ .generation-toolbar,#practice .generation-toolbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .generation-toolbar>label:first-child{grid-column:1/-1}
+ .generation-toolbar>button{grid-column:1/-1}
+ #recentDocs .doc,#libraryList .library-group>.doc,#libraryList .summary-version{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ #recentDocs .docinfo,#libraryList .docinfo{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}
+ #recentDocs .doc button,#recentDocs .doc a,#libraryList .doc button,#libraryList .doc a{min-height:44px;font-size:12px;white-space:normal;text-align:center;display:flex;align-items:center;justify-content:center;padding:6px}
+ #libraryList .library-group{padding:10px}
+ #summaryOutput.summarytext{max-height:55vh;max-height:55dvh;padding:12px}
+ #speechControls label{flex:1 1 100%}
+ .chat-head{flex-wrap:wrap}.chat-history{height:clamp(220px,42dvh,480px);padding:10px}.chat-bubble{max-width:94%;padding:10px 12px}
+ #stAsk{width:100%}.question{padding:12px}.upload{padding:22px 10px}
+ .toast{left:16px;bottom:calc(120px + env(safe-area-inset-bottom))}
+ #auth{margin:5vh auto!important;padding:22px!important}
+}
+@media screen and (max-width:380px){
+ main{padding-inline:10px}.card{padding:12px}.cards .card{padding:8px}.stat{font-size:21px}
+ #home .home-actions{grid-template-columns:minmax(0,1fr)}
+ #home .home-action{min-height:0}
+ .generation-toolbar,#practice .generation-toolbar{grid-template-columns:minmax(0,1fr)}
+ #nav .nav{font-size:10px}
+}
+@media screen and (max-height:500px) and (max-width:900px) and (orientation:landscape){
+ aside{position:static;width:100%;height:auto;padding:6px;min-height:0}.brand,.sidefoot{display:none}
+ #nav{display:flex;flex-wrap:wrap;gap:3px;width:100%}#nav .nav{flex:1 1 100px;width:auto;min-height:36px}
+ main{margin:0;padding:12px}.toast{bottom:12px}
+}
+@media (prefers-reduced-motion:reduce){#home .home-action,.upload{transition:none}#home .home-action:hover{transform:none}}
