@@ -1,3 +1,11 @@
-import {mkdir,copyFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,cp} from 'node:fs/promises';
 await mkdir('dist',{recursive:true});
-for(const file of ['index.html','app.js','study-tools.js']) await copyFile('frontend/'+file,'dist/'+file);
+const read=p=>readFile('frontend/'+p,'utf8');
+let html=await read('index.html');
+for(const match of [...html.matchAll(/<!-- include:(pages\/[\w-]+\.html) -->/g)])html=html.replace(match[0],await read(match[1]));
+await writeFile('dist/index.html',html);
+await cp('frontend/css','dist/css',{recursive:true});
+await cp('frontend/js','dist/js',{recursive:true});
+const bundle=async (target,names)=>writeFile('dist/'+target,(await Promise.all(names.map(n=>read('js/'+n+'.js')))).join('\n'));
+await bundle('app.js',["api","router","library","progress","auth","upload","summary","practice","events","speech"]);
+await bundle('study-tools.js',['chat','summary-export']);
