@@ -5,7 +5,7 @@ import {mkdir,writeFile,readFile,unlink} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {digest,token,hashPassword,verifyPassword,validQuiz,gradeQuestions} from '../lib/security.mjs';
+import {digest,token,hashPassword,verifyPassword,validQuiz,validQuestion,gradeQuestions} from '../lib/security.mjs';
 import {validHebrewOutput,validStudyLanguage} from '../lib/language.mjs';
 const require=createRequire(import.meta.url);
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
@@ -76,7 +76,7 @@ async function ai(action,text,settings){
   const res=await request(base+model.name+':generateContent',{method:'POST',body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{parts:[{text},...(settings.image?[{inlineData:settings.image}]:[])]}],generationConfig:{...(/gemini-2\.5-flash/i.test(model.name)?{thinkingConfig:{thinkingBudget:0}}:{}),responseMimeType:action==='summary'?'text/plain':'application/json',...(action==='quiz'?{responseSchema:{type:'OBJECT',required:['questions'],properties:{questions:{type:'ARRAY',minItems:settings.count,maxItems:settings.count,items:{type:'OBJECT',required:['question','options','correct','explanation'],properties:{question:{type:'STRING'},options:{type:'ARRAY',minItems:4,maxItems:4,items:{type:'STRING'}},correct:{type:'INTEGER',minimum:0,maximum:3},explanation:{type:'STRING'}}}}}}}:{}),...(settings.grading?{responseSchema:{type:'OBJECT',required:['feedback'],properties:{feedback:{type:'ARRAY',minItems:settings.grading,maxItems:settings.grading,items:{type:'OBJECT',required:['score','explanation','modelAnswer'],properties:{score:{type:'INTEGER',minimum:0,maximum:100},explanation:{type:'STRING'},modelAnswer:{type:'STRING'}}}}}}}:{}),maxOutputTokens:action==='summary'?(settings.length==='long'?32768:settings.length==='medium'?16384:4096):settings.count===20?16384:8192}})},Math.min(generationBudget(),Math.max(1000,Math.floor((deadline-Date.now()-6500)/(4-attempt)))));
   status=res.status;
   if(res.ok){
-   try{const candidate=(await res.json()).candidates?.[0];const output=candidate?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('').trim();if(!output||candidate.finishReason==='MAX_TOKENS'||(candidate.finishReason&&candidate.finishReason!=='STOP'))throw Error('incomplete');if(action==='summary'){if(!validHebrewOutput(output))console.warn('Gemini summary language warning');const repaired=await repairLanguage(output,model);if(!validHebrewOutput(repaired))throw Error('language validation');return {summary:repaired}};const parsed=JSON.parse(output.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('invalid');if(action==='quiz'&&(!validQuiz(parsed.questions)||parsed.questions.length!==settings.count))throw Error('quiz structure');if(!settings.image&&!validHebrewOutput(parsed))console.warn('Gemini structured language warning');const repaired=settings.image?parsed:await repairLanguage(parsed,model);if(!settings.image&&!validHebrewOutput(repaired))throw Error('language validation');if(action==='quiz'&&(!validQuiz(repaired.questions)||repaired.questions.length!==settings.count))throw Error('quiz structure');return repaired}catch(e){status=502;lastReason=e.message==='incomplete'?'incomplete':e.message==='quiz structure'?'quiz structure':e.message==='language validation'?'language validation':'invalid JSON';console.error('Gemini invalid response',model.name,lastReason);continue}
+   try{const candidate=(await res.json()).candidates?.[0];const output=candidate?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('').trim();if(!output||candidate.finishReason==='MAX_TOKENS'||(candidate.finishReason&&candidate.finishReason!=='STOP'))throw Error('incomplete');if(action==='summary'){if(!validHebrewOutput(output))console.warn('Gemini summary language warning');const repaired=await repairLanguage(output,model);if(!validHebrewOutput(repaired))throw Error('language validation');return {summary:repaired}};const parsed=JSON.parse(output.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('invalid');if(action==='quiz'&&(!Array.isArray(parsed.questions)||!parsed.questions.every(validQuestion)||parsed.questions.length!==settings.count))throw Error('quiz structure');if(!settings.image&&!validHebrewOutput(parsed))console.warn('Gemini structured language warning');const repaired=settings.image?parsed:await repairLanguage(parsed,model);if(!settings.image&&!validHebrewOutput(repaired))throw Error('language validation');if(action==='quiz'&&(!Array.isArray(repaired.questions)||!repaired.questions.every(validQuestion)||repaired.questions.length!==settings.count))throw Error('quiz structure');return repaired}catch(e){status=502;lastReason=e.message==='incomplete'?'incomplete':e.message==='quiz structure'?'quiz structure':e.message==='language validation'?'language validation':'invalid JSON';console.error('Gemini invalid response',model.name,lastReason);continue}
   }
   if(status===404)geminiModelCache.delete(key);
   if(!res.ok){lastReason='HTTP '+status;console.error('Gemini status',status,model.name);}
@@ -92,31 +92,104 @@ async function ai(action,text,settings){
  if(!res.ok)fail(502,'שירות AI אינו זמין כרגע');
  try{const parsed=JSON.parse((await res.json()).choices[0].message.content);if(!validHebrewOutput(parsed))throw Error('language validation');return parsed}catch{fail(502,'תשובת AI לא תקינה')}
 }
-async function generateStudyContent(action,source,settings){
- if(!settings.background|| (process.env.AI_PROVIDER||'gemini')!=='gemini')return ai(action,source,settings);
- const deadline=Date.now()+240000;
- if(action==='quiz'&&settings.count>5){
-  const original=JSON.parse(source),questions=[];
-  for(let i=0;i<settings.count;i+=5){
-   const part=await ai(action,JSON.stringify({...original,previousQuestions:[...original.previousQuestions,...questions.map(q=>q.question)]}),{...settings,deadline,count:5,task:settings.task.replace('בדיוק '+settings.count+' שאלות','בדיוק 5 שאלות')});
-   for(const q of part.questions){if(questions.some(p=>p.question.trim()===q.question.trim()))fail(502,'נוצרו שאלות כפולות. נסה שוב.');questions.push(q)}
+// At most two concurrent Gemini requests per job; preserve original result order.
+async function parallelParts(items,work){
+ const results=new Array(items.length);
+ for(let i=0;i<items.length;i+=2){
+  const batch=await Promise.allSettled(items.slice(i,i+2).map((item,j)=>work(item,i+j)));
+  for(let j=0;j<batch.length;j++){if(batch[j].status==='rejected')throw batch[j].reason;results[i+j]=batch[j].value}
+ }
+ return results;
+}
+// Conservative local similarity checks: never discard distinct numbers or negations.
+const duplicateKey=value=>String(value).normalize('NFKC').toLowerCase().replace(/[\u0591-\u05bd\u05bf-\u05c7]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function nearDuplicate(a,b){
+ const x=duplicateKey(a),y=duplicateKey(b);
+ if(x===y)return true;
+ const numbers=t=>(t.match(/\d+/g)||[]).join(',');
+ if(numbers(x)!==numbers(y))return false;
+ const neg=t=>(t.match(/(?:^| )(?:לא|אין|אינו|אינה|בלי|ללא|not|never)(?= |$)/g)||[]).join(',');
+ if(neg(x)!==neg(y))return false;
+ const tokens=t=>new Set(t.split(' ').filter(Boolean));
+ const u=tokens(x),v=tokens(y);
+ if(Math.min(u.size,v.size)<5)return false;
+ const common=[...u].filter(w=>v.has(w)).length;
+ return common/Math.max(u.size,v.size)>=0.85;
+}
+function cleanSummary(parts){
+ const seen=new Set(),output=[];
+ for(const part of parts){
+  let fenced=false;
+  const lines=String(part).split('\n');
+  for(const line of lines){
+   if(/^\s*(?:\x60{3}|~~~)/.test(line)){fenced=!fenced;output.push(line);continue}
+   if(fenced||/^\s*(?:\||[-*+] |[0-9]+[.)] |\$|\\)/.test(line)||/[=<>±×÷]/.test(line)){output.push(line);continue}
+   const heading=/^\s*#{1,6}\s+/.test(line);
+   const key=line.trim().replace(/\s+/g,' ');
+   if(!key){if(output.at(-1)!=='')output.push('');continue}
+   // Only remove identical substantial prose, not examples, formulas or short labels.
+   if(!heading&&key.length>=90){if(seen.has(key))continue;seen.add(key)}
+   // Repeated adjacent headings are redundant; distant headings may organize distinct content.
+   if(heading&&output.filter(x=>x.trim()).at(-1)?.trim()===key)continue;
+   output.push(line);
   }
-  return {questions};
+  output.push('');
+ }
+ return output.join('\n').trim();
+}
+
+async function generateStudyContent(action,source,settings){
+ if(!settings.background||(process.env.AI_PROVIDER||'gemini')!=='gemini')return ai(action,source,settings);
+ const deadline=Date.now()+240000;
+ const opts={...settings,deadline};
+ if((action==='quiz'||settings.kind==='open')&&settings.count>=5){
+  const original=JSON.parse(source),count=settings.count,open=settings.kind==='open';
+  const questions=[],modelAnswers=[],prior=(original.previousQuestions||[]).filter(q=>typeof q==='string');
+  const wording=q=>open?q:q.question;
+  const make=(i,n)=>ai(action,JSON.stringify({...original,previousQuestions:[...prior,...questions.map(wording)],batch:i+1}),{...opts,count:n,task:settings.task.replace('בדיוק '+count+' שאלות','בדיוק '+n+' שאלות')+' קבוצה '+(i+1)+'. בחר נושאים מגוונים והימנע מחזרה.'});
+  const accept=(part,strictHistory)=>{
+   if(!Array.isArray(part?.questions))return;
+   for(let j=0;j<part.questions.length&&questions.length<count;j++){
+    const q=part.questions[j],answer=part.modelAnswers?.[j];
+    if(open?(typeof q!=='string'||!q.trim()||typeof answer!=='string'||!answer.trim()):!validQuestion(q))continue;
+    const w=wording(q);
+    if(questions.some(other=>nearDuplicate(w,wording(other))))continue;
+    if(strictHistory&&prior.some(other=>nearDuplicate(w,other)))continue;
+    questions.push(q);if(open)modelAnswers.push(answer);
+   }
+  };
+  const parts=await parallelParts(Array.from({length:count/5},(_,i)=>i),i=>make(i,5).catch(e=>{console.warn('Quiz batch failed',i,e.message);return null}));
+  for(const part of parts)accept(part,true);
+  // Prefer fresh questions; on limited material allow prior-test overlap, never duplicates within this test.
+  for(let round=0;questions.length<count&&round<3&&deadline-Date.now()>10000;round++){
+   const missing=count-questions.length;
+   const sizes=Array.from({length:Math.ceil(missing/5)},(_,i)=>Math.min(5,missing-i*5));
+   const extra=await parallelParts(sizes,(n,i)=>make(count/5+round*4+i,n).catch(e=>{console.warn('Quiz refill failed',e.message);return null}));
+   for(const part of extra)accept(part,round===0);
+   if(round>=1)for(const part of parts)accept(part,false);
+  }
+  if(questions.length!==count)fail(502,'לא הצלחנו להשלים את מספר השאלות הייחודיות המבוקש. נסה פחות שאלות או חומר לימוד רחב יותר.');
+  return open?{questions,modelAnswers}:{questions};
+ }
+ if(settings.kind==='openGrade'&&settings.grading>5){
+  const original=JSON.parse(source),groups=[];
+  for(let i=0;i<original.items.length;i+=5)groups.push(original.items.slice(i,i+5));
+  const parts=await parallelParts(groups,items=>ai(action,JSON.stringify({...original,items}),{...opts,count:items.length,grading:items.length,task:settings.task.replace('feedback בדיוק '+settings.grading,'feedback בדיוק '+items.length)}));
+  if(parts.some((p,i)=>!Array.isArray(p.feedback)||p.feedback.length!==groups[i].length))fail(502,'משוב לא תקין');
+  return {feedback:parts.flatMap(p=>p.feedback)};
  }
  if(action==='summary'&&settings.length!=='short'){
-  const count=settings.length==='long'?4:2,parts=[];
-  const chars=Array.from(source);
+  const count=settings.length==='long'?4:2,chars=Array.from(source),groups=[];
   for(let i=0;i<count;i++){
-   const start=Math.floor(chars.length*i/count),end=Math.floor(chars.length*(i+1)/count);
-   const material=chars.slice(start,end).join('');
-   if(!material.trim())continue;
-   const target=settings.length==='long'?'1250–2500':'1000–1500';
-   const part=await ai(action,material,{...settings,deadline,task:'החזר JSON עם summary כמחרוזת בעברית. סכם את מקטע '+(i+1)+' מתוך '+count+' בלבד. יעד '+target+' מילים כאשר החומר מספיק עשיר. שמור הגדרות, דוגמאות, נוסחאות וכותרות. אל תמציא מידע ואל תחזור על תוכן כדי להאריך.'});
-   parts.push(part.summary);
+   const material=chars.slice(Math.floor(chars.length*i/count),Math.floor(chars.length*(i+1)/count)).join('');
+   if(material.trim())groups.push({material,i});
   }
-  return {summary:parts.join('\n\n')};
+  const target=settings.length==='long'?'1250–2500':'1000–1500';
+  const parts=await parallelParts(groups,({material,i})=>ai(action,material,{...opts,task:'החזר JSON עם summary כמחרוזת בעברית. סכם את מקטע '+(i+1)+' מתוך '+count+' בלבד. יעד '+target+' מילים כאשר החומר מספיק עשיר. שמור הגדרות, דוגמאות, נוסחאות וכותרות. אל תמציא מידע ואל תחזור על תוכן כדי להאריך.'}));
+  return {summary:cleanSummary(parts.map(p=>p.summary))};
  }
- return ai(action,source,{...settings,deadline});
+ const result=await ai(action,source,opts);
+ return action==='summary'?{...result,summary:cleanSummary([result.summary])}:result;
 }
 export default async function handler(req,context,background=false){
  try{
@@ -241,7 +314,7 @@ export default async function handler(req,context,background=false){
   }else fail(400,'פעולה לא תקינה');
   const zero={score:0,explanation:'התשובה אינה מכילה מענה משמעותי לשאלה.',modelAnswer:''};
   await limit(sql,'ai:'+uid,60,12);
-  const data=await ai('study',input,{task,count:20,grading:kind==='openGrade'?b.answers.length:0,background});
+  const data=await generateStudyContent('study',input,{task,kind,count:kind==='open'?b.count:20,grading:kind==='openGrade'?b.answers.length:0,background});
   if(kind==='openGrade'&&Array.isArray(data.feedback)){data.feedback=data.feedback.map(x=>{if(!x||typeof x!=='object')return x;const score=typeof x.score==='string'&&/^\d{1,3}$/.test(x.score.trim())?Number(x.score):x.score;return {...x,score}})}
   const strings=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=12000);
   if(kind==='chat'){if(typeof data.answer!=='string'||!data.answer.trim()||data.answer.length>20000)fail(502,'תשובה לא תקינה');payload={question:b.question,answer:data.answer}}
