@@ -1,5 +1,6 @@
 export function validStudyLanguage(value){
  if(typeof value==='string'){
+  for(const c of value)if(/\p{M}/u.test(c)&&/\p{Script_Extensions=Arabic}/u.test(c))return false;
   for(const c of value)if(/[\p{L}\p{M}]/u.test(c)&&!/[\p{Script=Hebrew}\p{Script=Latin}\p{Script=Greek}\p{Script=Common}\p{Script=Inherited}]/u.test(c))return false;
   if(/[\p{Script=Hebrew}][\p{Script=Latin}\p{Script=Greek}]|[\p{Script=Latin}\p{Script=Greek}][\p{Script=Hebrew}]/u.test(value))return false;
   return true;
