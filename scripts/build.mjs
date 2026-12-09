@@ -9,3 +9,6 @@ await cp('frontend/js','dist/js',{recursive:true});
 const bundle=async (target,names)=>writeFile('dist/'+target,(await Promise.all(names.map(n=>read('js/'+n+'.js')))).join('\n'));
 await bundle('app.js',["api","router","library","progress","auth","upload","summary","practice","events","speech"]);
 await bundle('study-tools.js',['chat','summary-export']);
+
+// Publish explicit SPA route rewrites alongside the built site.
+await writeFile('dist/_redirects',['home','upload','library','summary','practice','progress','chat'].flatMap(route=>['/'+route+' /index.html 200','/'+route+'/ /index.html 200']).join('\n')+'\n');
