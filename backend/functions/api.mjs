@@ -1,6 +1,8 @@
-import {getConnectionString} from '@netlify/database';
+import {getConnectionString,getDatabase} from '@netlify/database';
 import {neon} from '@neondatabase/serverless';
 import {getStore} from '@netlify/blobs';
+import {mkdir,writeFile,readFile,unlink} from 'node:fs/promises';
+import {resolve,dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {digest,token,hashPassword,verifyPassword,validQuiz,gradeQuestions} from '../lib/security.mjs';
@@ -91,7 +93,9 @@ export default async function handler(req,context){
  const url=new URL(req.url), action=url.searchParams.get('action')||'me', method=req.method;
  if(!['GET','POST'].includes(method))fail(405,'פעולה לא נתמכת');
  if(method==='POST'&&req.headers.get('origin')!==url.origin)fail(403,'מקור בקשה לא מורשה');
- const sql=neon(await getConnectionString());
+ const connectionString=await getConnectionString();
+ const local=['localhost','127.0.0.1','[::1]'].includes(new URL(connectionString).hostname);
+ const sql=local?localSql(getDatabase({connectionString})):neon(connectionString);
  if(action==='health'&&method==='GET'){const [r]=await sql`SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users','sessions','documents','summaries','quizzes','questions','answers','usage_limits')`;if(r.count!==8)fail(503,'מיגרציות מסד הנתונים טרם הושלמו');return json({database:true,tables:8})}
  const session=(req.headers.get('cookie')||'').match(/(?:^|;\s*)sm_session=([a-f0-9]{64})(?:;|$)/)?.[1];
  const [user]=session?await sql`SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=${digest(session)} AND s.expires_at>now()`:[];
@@ -129,7 +133,7 @@ export default async function handler(req,context){
  if(!user)fail(401,'יש להתחבר תחילה');
  const uid=user.id;
  const owned=async id=>{if(!uuid(id))fail(400,'מזהה לא תקין');const [d]=await sql`SELECT * FROM documents WHERE id=${id} AND user_id=${uid}`;if(!d)fail(404,'מסמך לא נמצא');return d};
- const store=()=>getStore({name:'studymate-documents-'+(process.env.CONTEXT||'dev')+'-'+(process.env.REVIEW_ID||process.env.BRANCH||'default'),consistency:'strong'});
+ const store=()=>local?localDocumentStore():getStore({name:'studymate-documents-'+(process.env.CONTEXT||'dev')+'-'+(process.env.REVIEW_ID||process.env.BRANCH||'default'),consistency:'strong'});
 
  if(action==='studyTools'&&method==='POST'){
   const kind=b.kind;
@@ -237,8 +241,13 @@ export default async function handler(req,context){
   }else fail(415,'נתמכים PDF, TXT, JPG, PNG ו-WEBP בלבד');
   body=body.trim();if(body.length<(mime.startsWith('image/')?1:100)||body.length>120000||body.includes('\0'))fail(422,'נדרשים 100–120,000 תווים של טקסט קריא');
   const id=randomUUID(),key=uid+'/'+id;
-  await store().set(key,bytes);
-  try{await sql`INSERT INTO documents(id,user_id,name,filename,mime,blob_key,bytes,body) VALUES (${id},${uid},${filename.replace(/\.[^.]+$/,'')},${filename},${mime},${key},${bytes.length},${body})`}catch(e){await store().delete(key);throw e}
+  // Blobs accepts ArrayBuffer; a Node Buffer may be rejected by the local emulator.
+  const data=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+  try{await store().set(key,data)}catch(e){
+   console.error('StudyMate upload storage failure',e.code||e.name);
+   fail(502,'שמירת הקובץ באחסון נכשלה. בדוק את Netlify Blobs.');
+  }
+  try{await sql`INSERT INTO documents(id,user_id,name,filename,mime,blob_key,bytes,body) VALUES (${id},${uid},${filename.replace(/\.[^.]+$/,'')},${filename},${mime},${key},${bytes.length},${body})`}catch(e){console.error('StudyMate upload database failure',e.code||e.name);try{await store().delete(key)}catch(cleanup){console.error('StudyMate upload cleanup failure',cleanup.code||cleanup.name)}fail(500,'שמירת פרטי המסמך במסד הנתונים נכשלה.')}
   return json({id},201);
  }
  if(action==='document'&&method==='GET'){
@@ -302,4 +311,39 @@ export default async function handler(req,context){
  if(action==='clearHistory'&&method==='POST'){await sql`DELETE FROM quizzes WHERE user_id=${uid} AND submitted_at IS NOT NULL`;await sql`DELETE FROM study_items WHERE user_id=${uid} AND kind='openGrade'`;return json({ok:true})}
  fail(404,'פעולה לא נמצאה');
  }catch(e){if(!e.status)console.error('StudyMate error',e.code||e.name);return json({error:e.status?e.message:'שגיאת שרת. בדוק את הגדרות השירות.'},e.status||500)}
+}
+
+// Use the native PostgreSQL pool locally, keeping the existing production driver.
+function localSql(db){
+ const sql=(strings,...values)=>{
+  const statement=strings.reduce((acc,part,i)=>acc+(i?'$'+i:'')+part,'');
+  return {statement,values,then(resolve,reject){
+   return db.pool.query(statement,values).then(r=>r.rows).then(resolve,reject);
+  }};
+ };
+ sql.transaction=async queries=>{
+  const client=await db.pool.connect();
+  try{
+   await client.query('BEGIN');
+   const results=[];
+   for(const q of queries)results.push((await client.query(q.statement,q.values)).rows);
+   await client.query('COMMIT');
+   return results;
+  }catch(e){await client.query('ROLLBACK');throw e}
+  finally{client.release()}
+ };
+ return sql;
+}
+
+function localDocumentStore(){
+ const root=resolve(process.cwd(),'.netlify','studymate-local-documents');
+ const pathFor=key=>{
+  if(!/^[0-9a-f-]{36}\/[0-9a-f-]{36}$/i.test(key))throw new Error('Invalid document key');
+  return resolve(root,key);
+ };
+ return {
+  async set(key,data){const p=pathFor(key);await mkdir(dirname(p),{recursive:true});await writeFile(p,Buffer.from(data));},
+  async get(key){try{const data=await readFile(pathFor(key));return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength)}catch(e){if(e.code==='ENOENT')return null;throw e}},
+  async delete(key){try{await unlink(pathFor(key))}catch(e){if(e.code!=='ENOENT')throw e}}
+ };
 }
