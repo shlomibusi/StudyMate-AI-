@@ -220,7 +220,13 @@ export default async function handler(req,context,background=false){
    if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail(400,'כתובת דוא״ל לא תקינה');
    await limit(sql,'recover-email:'+digest(email),900,3);
    const r=await request('/recover',{email});
-   if(r.status===429||r.status>=500)fail(503,'לא ניתן לשלוח קישור כרגע. נסה שוב מאוחר יותר.');
+   if(!r.ok){
+    console.warn('Identity recovery HTTP status',r.status);
+    if(r.status===429)fail(429,'בוצעו יותר מדי בקשות לאיפוס. המתן לפני ניסיון נוסף.');
+    if(r.status===404) return json({ok:true});
+    if(r.status>=500)fail(503,'שירות איפוס הסיסמה אינו זמין כרגע (HTTP '+r.status+'). נסה מאוחר יותר.');
+    fail(400,'לא ניתן לשלוח קישור לאיפוס כרגע. נסה שוב מאוחר יותר.');
+   }
    return json({ok:true});
   }
   if(typeof b.token!=='string'||!b.token||b.token.length>4096)fail(400,'קישור לא תקין');
