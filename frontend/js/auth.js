@@ -1,4 +1,4 @@
-function identityError(e){if(e?.status===429)return 'בוצעו יותר מדי בקשות. נסה שוב מאוחר יותר.';return /[\u0590-\u05ff]/.test(e?.message||'')?e.message:'הפעולה נכשלה. בדוק את הפרטים או בקש קישור חדש.';}
+function identityError(e){if(e instanceof ReferenceError||e?.name==='MissingIdentityError')return 'שירות האימות אינו זמין. יש לבדוק באתר Netlify שפורסם.';const status=e?.status||e?.statusCode;console.warn('Identity operation failed',e?.name,status);if(status===429)return 'בוצעו יותר מדי בקשות. נסה שוב מאוחר יותר.';if(e?.status===429)return 'בוצעו יותר מדי בקשות. נסה שוב מאוחר יותר.';return /[\u0590-\u05ff]/.test(e?.message||'')?e.message:'הפעולה נכשלה. בדוק את הפרטים או בקש קישור חדש.';}
 async function refresh(){({docs,scores,quizzes}=await api('list'));render()}
 let explicitLogin=false;
 async function enter(user){if(!explicitLogin)return;$('#account').textContent=user.email;await refresh();$('#auth').classList.add('hidden');$('#workspace').classList.remove('hidden');go(routePage(),'replace')}
@@ -22,7 +22,7 @@ async function auth(action){
  controls.forEach(c=>c.disabled=true);button.textContent=registering?'מבצע הרשמה...':'מתחבר...';$('#authStatus').textContent='';
  try{
   let d;
-  if(registering){await StudyIdentity.signup(email.trim().toLowerCase(),password);await StudyIdentity.logout();}
+  if(registering){await StudyIdentity.signup(email.trim().toLowerCase(),password);}
   else {await StudyIdentity.login(email.trim().toLowerCase(),password);try{d=await api('login',{email,password})}catch(e){await StudyIdentity.logout().catch(()=>{});throw e}}
   if(registering){$('#email').value=email;showAuth(false,'ההרשמה בוצעה! יש לאמת את כתובת הדוא״ל באמצעות הקישור שנשלח אליך לפני ההתחברות.')}
   else{$('#password').value='';await enter(d.user)}
@@ -60,7 +60,7 @@ $('#recoverForm').onsubmit=e=>{e.preventDefault();recoveryAction(e.currentTarget
 $('#resetForm').onsubmit=e=>{e.preventDefault();recoveryAction(e.currentTarget,async()=>{
  const password=$('#resetPassword').value;
  if(password!==$('#resetConfirm').value)throw Error('הסיסמאות אינן תואמות');
- if(!recoveryToken)throw Error('קישור איפוס חסר');await StudyIdentity.recoverPassword(recoveryToken,password);await StudyIdentity.logout();
+ if(!recoveryToken)throw Error('קישור איפוס חסר');await StudyIdentity.recoverPassword(recoveryToken,password);await StudyIdentity.logout().catch(()=>{});
  recoveryToken='';$('#resetPassword').value='';$('#resetConfirm').value='';
  showAuth(false,'הסיסמה עודכנה. ניתן להתחבר עם הסיסמה החדשה.');
 })};
@@ -71,7 +71,7 @@ async function identityCallback(){
  history.replaceState(null,'',location.pathname+location.search);
  if(recovery){recoveryToken=recovery;recoveryView(true);return}
  authBusy=true;
- try{await StudyIdentity.confirmEmail(confirmation);await StudyIdentity.logout();showAuth(false,'כתובת הדוא״ל אומתה בהצלחה. ניתן להתחבר.')}
+ try{await StudyIdentity.confirmEmail(confirmation);await StudyIdentity.logout().catch(()=>{});showAuth(false,'כתובת הדוא״ל אומתה בהצלחה. ניתן להתחבר.')}
  catch(e){showAuth(false,identityError(e))}finally{authBusy=false}
 }
 identityCallback();
