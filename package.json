@@ -13,6 +13,8 @@
     "@netlify/blobs": "^9.1.0",
     "@neondatabase/serverless": "^1.0.0",
     "pdf-parse": "^1.1.1",
-    "@netlify/database": "latest"
+    "@netlify/database": "latest",
+    "@netlify/identity": "latest",
+    "esbuild": "^0.25.0"
   }
 }

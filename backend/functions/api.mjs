@@ -1,3 +1,4 @@
+import {getUser as getIdentityUser} from '@netlify/identity';
 import {getConnectionString,getDatabase} from '@netlify/database';
 import {neon} from '@neondatabase/serverless';
 import {getStore} from '@netlify/blobs';
@@ -246,16 +247,9 @@ export default async function handler(req,context,background=false){
   const email=typeof b.email==='string'?b.email.trim().toLowerCase():'', p=b.password;
   if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof p!=='string'||p.length<10||p.length>128)fail(400,'יש להזין דוא״ל תקין וסיסמה באורך 10–128 תווים');
   await limit(sql,'auth-email:'+digest(email),900,10);
-  const identityBase='https://studymate-ai-ghq4.netlify.app/.netlify/identity';
-  const identityResponse=await fetch(identityBase+(action==='register'?'/signup':'/token?grant_type=password'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:p,...(action==='register'?{}:{grant_type:'password'})}),signal:AbortSignal.timeout(12000)});
-  if(!identityResponse.ok)fail(action==='register'?400:401,action==='register'?'ההרשמה נכשלה. בדוק את הפרטים או נסה להתחבר.':'ההתחברות נכשלה. ודא שאימתת את כתובת הדוא״ל.');
-  if(action==='register')return json({registered:true},201);
-  const identityToken=(await identityResponse.json()).access_token;
-  if(typeof identityToken!=='string')fail(401,'אימות נכשל');
-  const profileResponse=await fetch(identityBase+'/user',{headers:{Authorization:'Bearer '+identityToken},signal:AbortSignal.timeout(10000)});
-  if(!profileResponse.ok)fail(401,'אימות נכשל');
-  const profile=await profileResponse.json();
-  if(typeof profile.id!=='string'||profile.email?.toLowerCase()!==email||!profile.confirmed_at)fail(401,'יש לאמת את כתובת הדוא״ל');
+  if(action==='register')fail(400,'יש להירשם באמצעות הממשק החדש');
+  const profile=await getIdentityUser();
+  if(!profile||typeof profile.id!=='string'||profile.email?.toLowerCase()!==email)fail(401,'לא ניתן לאמת את ההתחברות. נסה שוב.');
   const marker='identity:'+profile.id;
   let [u]=await sql`SELECT id,email,password_hash FROM users WHERE email=${email}`;
   if(u&&u.password_hash!==marker){
