@@ -211,6 +211,30 @@ export default async function handler(req,context,background=false){
   try{b=JSON.parse(raw)}catch{fail(400,'בקשה לא תקינה')}
   if(!b||typeof b!=='object'||Array.isArray(b))fail(400,'בקשה לא תקינה');
  }
+ if(['identityRecover','identityConfirm','identityReset'].includes(action)&&method==='POST'){
+  await limit(sql,'identity-ip:'+digest(context?.ip||'unknown'),900,20);
+  const base='https://studymate-ai-ghq4.netlify.app/.netlify/identity';
+  const request=(path,body,access)=>fetch(base+path,{method:access?'PUT':'POST',headers:{'Content-Type':'application/json',...(access?{Authorization:'Bearer '+access}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+  if(action==='identityRecover'){
+   const email=typeof b.email==='string'?b.email.trim().toLowerCase():'';
+   if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail(400,'כתובת דוא״ל לא תקינה');
+   await limit(sql,'recover-email:'+digest(email),900,3);
+   const r=await request('/recover',{email});
+   if(r.status===429||r.status>=500)fail(503,'לא ניתן לשלוח קישור כרגע. נסה שוב מאוחר יותר.');
+   return json({ok:true});
+  }
+  if(typeof b.token!=='string'||!b.token||b.token.length>4096)fail(400,'קישור לא תקין');
+  if(action==='identityReset'&&(typeof b.password!=='string'||b.password.length<10||b.password.length>128))fail(400,'יש להזין סיסמה באורך 10–128 תווים');
+  const r=await request('/verify',{token:b.token,type:action==='identityConfirm'?'signup':'recovery'});
+  if(!r.ok)fail(400,'הקישור אינו תקין או שפג תוקפו. בקש קישור חדש.');
+  if(action==='identityReset'){
+   const access=(await r.json()).access_token;
+   if(typeof access!=='string')fail(400,'אימות הקישור נכשל');
+   const updated=await request('/user',{password:b.password},access);
+   if(!updated.ok)fail(400,'עדכון הסיסמה נכשל. בקש קישור חדש.');
+  }
+  return json({ok:true});
+ }
  if(['register','login'].includes(action)&&method==='POST'){
   await limit(sql,'auth-ip:'+digest(context?.ip||'unknown'),900,30);
   const email=typeof b.email==='string'?b.email.trim().toLowerCase():'', p=b.password;
