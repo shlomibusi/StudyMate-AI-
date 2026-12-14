@@ -20,7 +20,7 @@ async function auth(action){
  controls.forEach(c=>c.disabled=true);button.textContent=registering?'מבצע הרשמה...':'מתחבר...';$('#authStatus').textContent='';
  try{
   const d=await api(action,{email,password});
-  if(registering){$('#email').value=email;showAuth(false,'ההרשמה בוצעה בהצלחה! כעת ניתן להתחבר למערכת.')}
+  if(registering){$('#email').value=email;showAuth(false,'ההרשמה בוצעה! יש לאמת את כתובת הדוא״ל באמצעות הקישור שנשלח אליך לפני ההתחברות.')}
   else{$('#password').value='';await enter(d.user)}
  }catch(e){if(!registering)explicitLogin=false;$('#authStatus').textContent=e.message}
  finally{authBusy=false;controls.forEach(c=>c.disabled=false);button.textContent=label}
