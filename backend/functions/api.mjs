@@ -216,16 +216,25 @@ export default async function handler(req,context,background=false){
   const email=typeof b.email==='string'?b.email.trim().toLowerCase():'', p=b.password;
   if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof p!=='string'||p.length<10||p.length>128)fail(400,'יש להזין דוא״ל תקין וסיסמה באורך 10–128 תווים');
   await limit(sql,'auth-email:'+digest(email),900,10);
-  let u;
-  if(action==='register'){
-   const h=await hashPassword(p);
-   [u]=await sql`INSERT INTO users(id,email,password_hash) VALUES (${randomUUID()},${email},${h}) ON CONFLICT(email) DO NOTHING RETURNING id,email`;
-   if(!u)fail(409,'לא ניתן להירשם עם כתובת זו');
-   return json({registered:true},201);
-  }else{
-   [u]=await sql`SELECT id,email,password_hash FROM users WHERE email=${email}`;
-   if(!u||!await verifyPassword(p,u.password_hash))fail(401,'פרטי התחברות שגויים');
+  const identityBase='https://studymate-ai-ghq4.netlify.app/.netlify/identity';
+  const identityResponse=await fetch(identityBase+(action==='register'?'/signup':'/token?grant_type=password'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:p,...(action==='register'?{}:{grant_type:'password'})}),signal:AbortSignal.timeout(12000)});
+  if(!identityResponse.ok)fail(action==='register'?400:401,action==='register'?'ההרשמה נכשלה. בדוק את הפרטים או נסה להתחבר.':'ההתחברות נכשלה. ודא שאימתת את כתובת הדוא״ל.');
+  if(action==='register')return json({registered:true},201);
+  const identityToken=(await identityResponse.json()).access_token;
+  if(typeof identityToken!=='string')fail(401,'אימות נכשל');
+  const profileResponse=await fetch(identityBase+'/user',{headers:{Authorization:'Bearer '+identityToken},signal:AbortSignal.timeout(10000)});
+  if(!profileResponse.ok)fail(401,'אימות נכשל');
+  const profile=await profileResponse.json();
+  if(typeof profile.id!=='string'||profile.email?.toLowerCase()!==email||!profile.confirmed_at)fail(401,'יש לאמת את כתובת הדוא״ל');
+  const marker='identity:'+profile.id;
+  let [u]=await sql`SELECT id,email,password_hash FROM users WHERE email=${email}`;
+  if(u&&u.password_hash!==marker){
+   if(u.password_hash.startsWith('identity:')||!await verifyPassword(p,u.password_hash))fail(409,'לא ניתן לקשר חשבון קיים ללא הסיסמה המקורית. פנה לתמיכה.');
+   [u]=await sql`UPDATE users SET password_hash=${marker} WHERE id=${u.id} AND password_hash=${u.password_hash} RETURNING id,email,password_hash`;
+  }else if(!u){
+   [u]=await sql`INSERT INTO users(id,email,password_hash) VALUES (${randomUUID()},${email},${marker}) ON CONFLICT(email) DO NOTHING RETURNING id,email,password_hash`;
   }
+  if(!u)fail(409,'נסה להתחבר שוב');
   const t=token();
   if(session)await sql`DELETE FROM sessions WHERE token_hash=${digest(session)}`;
   await sql`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES (${digest(t)},${u.id},now()+interval '7 days')`;
