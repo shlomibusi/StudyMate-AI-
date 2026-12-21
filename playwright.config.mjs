@@ -12,6 +12,6 @@ export default defineConfig({
   baseURL:'http://localhost:'+port,trace:'retain-on-failure',headless:true,
   launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{},
  },
- webServer:{command:'npm run build && node --experimental-test-module-mocks tests/support/e2e-server.mjs',url:'http://localhost:'+port,timeout:60000,reuseExistingServer:false},
+ webServer:{env:{GEMINI_API_KEY:'offline-test-key-not-a-real-secret'},command:'npm run build && node --experimental-test-module-mocks tests/support/e2e-server.mjs',url:'http://localhost:'+port,timeout:60000,reuseExistingServer:false},
  projects:[{name:'chromium',use:{...devices['Desktop Chrome']}},{name:'mobile-chromium',use:{...devices['Pixel 7']}}],
 });
