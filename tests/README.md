@@ -81,3 +81,6 @@ For authenticated live storage and Identity verification, additionally set `STUD
 Coverage must be reported separately from test pass rate. Passing a mocked AI regression is not proof of factual correctness in live AI. Generated browser PDF bytes are parsed in Chromium; actual OS print saving remains manual. The screen-reader checklist verifies perceptual accessibility that DOM assertions cannot prove.
 
 Firefox returned the correct WebP attachment from the authenticated endpoint but did not emit Playwright's download event in the local runner. For WebP on non-Chromium, verify the linked HTTP response and exact bytes; native WebP download is a separate manual browser check. Other extensions use the native download event.
+
+### Local HTTPS and Secure sessions
+The isolated E2E server uses HTTPS on localhost with a fresh, self-signed, short-lived certificate generated in memory on every start. This reproduces production's Secure, HttpOnly, SameSite=Strict session behavior across Chromium, Firefox and WebKit. Playwright accepts the self-signed certificate only in the isolated E2E configuration; the live deployment configuration retains normal TLS verification. No certificate or private key is committed or used by the application. Do not remove the Secure cookie attribute to accommodate HTTP tests.

@@ -18,7 +18,7 @@ async function login(page,account,password=pass){
  await page.locator('#email').fill(account);
  await page.locator('#password').fill(password);
  await page.locator('#loginSubmit').click();
- await expect(page.locator('#workspace')).toBeVisible();
+ await expect(page.locator('#workspace'),'Login failed; inspect auth status and session cookie in trace').toBeVisible();
 }
 async function nav(page,id){
  const desktop=page.locator('#nav [data-go="'+id+'"]'),mobile=page.locator('#mobileBottomNav [data-go="'+id+'"]');
@@ -184,7 +184,7 @@ test('browser never receives test Gemini secret; requests stay on local applicat
  expect(observed.filter(x=>x.includes('generativelanguage.googleapis.com'))).toHaveLength(0);
  expect(await page.evaluate(()=>document.cookie)).not.toContain('sm_session=');
  const session=(await page.context().cookies()).find(c=>c.name==='sm_session');
- expect(session?.httpOnly).toBe(true);
+ expect(session?.httpOnly).toBe(true);expect(session?.secure).toBe(true);expect(session?.sameSite).toBe('Strict');
 });
 
 test('progress computes averages and best scores and filters material; graded answers reopen',async({page})=>{
