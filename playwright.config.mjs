@@ -10,9 +10,9 @@ export default defineConfig({
  workers:1,
  retries:0,
  use:{
-  baseURL:'http://localhost:'+port,trace:'retain-on-failure',headless:true,
+  baseURL:'https://localhost:'+port,ignoreHTTPSErrors:true,trace:'retain-on-failure',headless:true,
  },
- webServer:{env:{GEMINI_API_KEY:'offline-test-key-not-a-real-secret'},command:'npm run build && node --experimental-test-module-mocks tests/support/e2e-server.mjs',url:'http://localhost:'+port,timeout:60000,reuseExistingServer:false},
+ webServer:{env:{GEMINI_API_KEY:'offline-test-key-not-a-real-secret'},command:'npm run build && node --experimental-test-module-mocks tests/support/e2e-server.mjs',url:'https://localhost:'+port,ignoreHTTPSErrors:true,timeout:60000,reuseExistingServer:false},
  projects:[
   {name:'chromium',use:{...devices['Desktop Chrome'],launchOptions:chromiumLaunch}},
   {name:'mobile-chromium',use:{...devices['Pixel 7'],launchOptions:chromiumLaunch}},

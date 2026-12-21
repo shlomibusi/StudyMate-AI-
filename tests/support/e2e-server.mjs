@@ -1,12 +1,13 @@
 // Local test server only. Never deploy. Runs actual shipped UI and handlers,
 // with isolated PostgreSQL and deterministic fake Identity/Gemini/Blobs.
-import {createServer} from 'node:http';
+import {createServer} from 'node:https';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import {createHarness} from './harness.mjs';
+import {createLocalTls} from './local-tls.mjs';
 const h=await createHarness();
 const port=Number(process.env.TEST_PORT||4179);
-const origin='http://localhost:'+port;
+const origin='https://localhost:'+port;
 const dist=resolve('dist');
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
 const identitySDK=`
@@ -27,7 +28,7 @@ async function send(res,response){
  for(const [k,v] of response.headers)res.setHeader(k,v);
  res.end(Buffer.from(await response.arrayBuffer()));
 }
-const server=createServer(async(req,res)=>{
+const server=createServer(createLocalTls(),async(req,res)=>{
  try{
   const url=new URL(req.url,origin),cookie=req.headers.cookie||'';
   const chunks=[];for await(const chunk of req)chunks.push(chunk);
@@ -38,8 +39,8 @@ const server=createServer(async(req,res)=>{
    if(action==='signup'){h.signup(data.email,data.password);}
    else if(action==='login'){
     const profile=h.providerLogin(data.email,data.password);if(!profile)return send(res,Response.json({}, {status:401}));
-    res.setHeader('set-cookie','test_identity='+encodeURIComponent(profile.email)+'; Path=/; HttpOnly; SameSite=Strict');
-   }else if(action==='logout')res.setHeader('set-cookie','test_identity=; Path=/; Max-Age=0');
+    res.setHeader('set-cookie','test_identity='+encodeURIComponent(profile.email)+'; Path=/; HttpOnly; Secure; SameSite=Strict');
+   }else if(action==='logout')res.setHeader('set-cookie','test_identity=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0');
    else if(action==='confirm'){
     const acct=h.identities.get(data.token.replace(/^confirm-/,''));if(!acct)return send(res,Response.json({}, {status:400}));acct.confirmed=true;
    }else if(action==='recover'){
