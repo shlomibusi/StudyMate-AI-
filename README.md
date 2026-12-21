@@ -50,3 +50,11 @@ tests/
 לאחר הרצת בדיקות הדפדפן, הצגת הדוח: `npx playwright show-report tests/results/report`.
 
 לפירוט מטריצת הכיסוי, בדיקות האיכות והאבטחה, ובדיקות הקבלה הידניות מול שירותי הענן: [tests/README.md](tests/README.md).
+
+### הרחבות בדיקות
+- `npm run test:coverage` — מדידת כיסוי קוד השרת (שורות, הסתעפויות ופונקציות).
+- `npm run test:frontend-coverage` — מדידת טווחי קוד JavaScript שהופעלו בדפדפן Chromium.
+- `npm run test:load` — בדיקת עבודה מקבילית מבודדת.
+- `npm run test:cross-browser` — Firefox ו-WebKit לאחר התקנת הדפדפנים.
+- `npm run test:manual` — תיעוד בדיקות קבלה אנושיות.
+- בדיקות הענן וה-AI החי הן בהפעלה מפורשת בלבד. ראו [מדריך הבדיקות](tests/README.md).
