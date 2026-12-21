@@ -20,7 +20,7 @@ export async function createHarness(){
  await db.waitReady;
  for(const file of (await readdir(migrations)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(file,migrations),'utf8'));
  const stores=new Map(), identities=new Map(), recovery=new Map(), calls=[];
- const state={aiStatus:null,aiMalformed:false,blobFailure:false};
+ const state={aiStatus:null,aiMalformed:false,blobFailure:false,aiOverride:null};
  const savedEnv={...process.env};
  process.env.AI_PROVIDER='gemini';
  process.env.GEMINI_API_KEY=PRIVATE_KEY;
@@ -60,7 +60,10 @@ export async function createHarness(){
    const inputText=payload.contents[0].parts[0].text;
    const cfg=payload.generationConfig;
    const parsed=(()=>{try{return JSON.parse(inputText)}catch{return {}}})();
-   calls.push({task,input:parsed,config:cfg,image:payload.contents[0].parts[1]?.inlineData?.mimeType});
+   const call={task,input:parsed,source:inputText,config:cfg,image:payload.contents[0].parts[1]?.inlineData?.mimeType};
+   calls.push(call);
+   const override=await state.aiOverride?.(call);
+   if(override instanceof Response)return override;
    if(state.aiStatus)return json({error:'fake upstream failure'},state.aiStatus);
    if(state.aiMalformed)return candidate('not valid model content');
    if(payload.contents[0].parts[1]?.inlineData)return candidate(JSON.stringify({text:MATERIAL}));
