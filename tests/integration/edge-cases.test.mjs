@@ -2,7 +2,7 @@ import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createHarness,expectJson,ORIGIN,PASSWORD} from '../support/harness.mjs';
-import {digest,hashPassword} from '../../backend/lib/security.mjs';
+import {digest,hashPassword} from '../../server/lib/security.mjs';
 let h;
 before(async()=>{h=await createHarness()});
 after(async()=>{await h?.close()});
@@ -96,7 +96,7 @@ test('recovery rate limit and nonexistent account do not expose identity',async(
  await j(post(null,'identityRecover',{email:'bad'}),400);
 });
 test('native local SQL adapter binds parameters, commits and rolls back on error',async()=>{
- const {localSql}=await import('../../backend/functions/api.mjs');
+ const {localSql}=await import('../../server/functions/api.mjs');
  const calls=[];
  const query=async(statement,values)=>{
   calls.push([statement,values]);
@@ -113,7 +113,7 @@ test('native local SQL adapter binds parameters, commits and rolls back on error
  assert.deepEqual(calls.slice(-2).map(x=>x[0]),['ROLLBACK','release']);
 });
 test('local document storage round-trip, missing key and traversal rejection',async()=>{
- const {localDocumentStore}=await import('../../backend/functions/api.mjs');
+ const {localDocumentStore}=await import('../../server/functions/api.mjs');
  const {rm}=await import('node:fs/promises');
  const dir='test-local-'+randomUUID(),key=randomUUID()+'/'+randomUUID(),store=localDocumentStore(dir);
  try{

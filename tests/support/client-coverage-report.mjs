@@ -5,9 +5,9 @@ import {createRequire} from 'node:module';
 const cli=createRequire(import.meta.url).resolve('@playwright/test/cli');
 const workers=Number(process.env.STUDYMATE_COVERAGE_WORKERS||1);
 if(!Number.isInteger(workers)||workers<1||workers>4)throw Error('Coverage workers must be 1–4');
-const run=spawnSync(process.execPath,[cli,'test','--project=chromium',...(workers>1?['--fully-parallel','--workers='+workers]:[])],{stdio:'inherit',env:{...process.env,STUDYMATE_FRONTEND_COVERAGE:'1'}});
+const run=spawnSync(process.execPath,[cli,'test','--project=chromium',...(workers>1?['--fully-parallel','--workers='+workers]:[])],{stdio:'inherit',env:{...process.env,STUDYMATE_CLIENT_COVERAGE:'1'}});
 const root='tests/results/artifacts';
-async function* entries(dir){for(const e of await readdir(dir,{withFileTypes:true})){const p=join(dir,e.name);if(e.isDirectory())yield* entries(p);else if(e.name==='frontend-v8-coverage.json')yield p}}
+async function* entries(dir){for(const e of await readdir(dir,{withFileTypes:true})){const p=join(dir,e.name);if(e.isDirectory())yield* entries(p);else if(e.name==='client-v8-coverage.json')yield p}}
 const assets=new Map();
 for await(const path of entries(root)){
  for(const e of JSON.parse(await readFile(path,'utf8'))){
@@ -23,12 +23,12 @@ for(const [path,{text,ranges}] of assets){
  const covered=merged.reduce((sum,r)=>sum+r.end-r.start,0);
  report.push({path,executedCharacters:covered,totalCharacters:text.length,percent:+(100*covered/text.length).toFixed(2)});
 }
-if(!report.length)throw Error('No frontend coverage was captured');
+if(!report.length)throw Error('No client coverage was captured');
 const total=report.reduce((a,r)=>a+r.totalCharacters,0),covered=report.reduce((a,r)=>a+r.executedCharacters,0);
 const result={metric:'V8 executed JavaScript UTF-16 character ranges for visited application assets; not line, branch or whole-repository coverage',complete:run.status===0,assets:report,overallPercent:+(100*covered/total).toFixed(2)};
-await mkdir('tests/results',{recursive:true});await writeFile('tests/results/frontend-coverage.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));
+await mkdir('tests/results',{recursive:true});await writeFile('tests/results/client-coverage.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));
 // Regression floor, not a claim of complete coverage. Fail incomplete and below-floor runs.
 const minimum=73;
-if(result.overallPercent<minimum)console.error('Frontend coverage below '+minimum+'%: '+result.overallPercent+'%');
+if(result.overallPercent<minimum)console.error('Client coverage below '+minimum+'%: '+result.overallPercent+'%');
 process.exitCode=run.status!==0?run.status??1:result.overallPercent<minimum?1:0;
 
