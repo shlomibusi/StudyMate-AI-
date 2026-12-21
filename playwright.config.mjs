@@ -1,7 +1,9 @@
 import {defineConfig,devices} from '@playwright/test';
 const port=Number(process.env.TEST_PORT||4179);
 export default defineConfig({
- testDir:'./e2e',
+ testDir:'./tests/e2e',
+ outputDir:'./tests/results/artifacts',
+ reporter:[['list'],['html',{outputFolder:'tests/results/report',open:'never'}]],
  timeout:90000,
  expect:{timeout:15000},
  workers:1,
@@ -10,6 +12,6 @@ export default defineConfig({
   baseURL:'http://localhost:'+port,trace:'retain-on-failure',headless:true,
   launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{},
  },
- webServer:{command:'npm run build && node --experimental-test-module-mocks test-support/e2e-server.mjs',url:'http://localhost:'+port,timeout:60000,reuseExistingServer:false},
+ webServer:{command:'npm run build && node --experimental-test-module-mocks tests/support/e2e-server.mjs',url:'http://localhost:'+port,timeout:60000,reuseExistingServer:false},
  projects:[{name:'chromium',use:{...devices['Desktop Chrome']}},{name:'mobile-chromium',use:{...devices['Pixel 7']}}],
 });

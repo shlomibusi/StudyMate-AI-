@@ -7,3 +7,7 @@ dist/
 
 playwright-report/
 test-results/
+
+# Centralised generated test results
+/tests/results/*
+!/tests/results/README.md

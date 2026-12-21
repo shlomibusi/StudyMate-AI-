@@ -1,8 +1,8 @@
 import test,{before,after,afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {createHarness,expectJson,MATERIAL,PASSWORD,ORIGIN} from '../test-support/harness.mjs';
-import {sampleFile} from '../test-support/fixtures.mjs';
+import {createHarness,expectJson,MATERIAL,PASSWORD,ORIGIN} from '../support/harness.mjs';
+import {sampleFile} from '../support/fixtures.mjs';
 let h;
 before(async()=>{h=await createHarness()});
 after(async()=>{await h?.close()});

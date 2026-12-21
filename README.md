@@ -35,3 +35,16 @@ npm run test:all
 שירותי Google Gemini, Netlify Identity ואחסון Blobs מוחלפים במימושי בדיקה מקומיים ודטרמיניסטיים. הבדיקות אינן פונות לשירותים חיצוניים, אינן דורשות מפתחות אמיתיים ואינן משנות נתוני משתמשים פעילים. בדיקות אלו אינן תחליף לבדיקת תקינות מודל Gemini חי, למשל איכות הסיכום, או לאימות שליחת דוא"ל בפועל בסביבת Netlify.
 
 Netlify ממשיך להריץ `npm test` לפני בנייה; בדיקות הדפדפן מופעלות בנפרד כדי לא להוריד דפדפן או להאריך את הפריסה. ניתן להריץ אותן מקומית, או ב-GitHub Actions לפי צורך.
+
+### מבנה קובצי הבדיקות
+
+```text
+tests/
+  unit/         # Unit tests
+  integration/  # API and database integration tests
+  e2e/          # Playwright browser tests
+  support/      # Test harness and isolated fixtures
+  results/      # Generated JUnit/HTML reports and artifacts (ignored by Git)
+```
+
+לאחר הרצת בדיקות הדפדפן, הצגת הדוח: `npx playwright show-report tests/results/report`.
