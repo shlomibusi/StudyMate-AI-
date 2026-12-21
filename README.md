@@ -16,3 +16,22 @@ Run npm install, npm test and npm run build with Node 22. Before merging a PR, v
 
 ## Limitations
 No OCR, email verification, password recovery, or migration of existing browser-local records yet. Do not use sensitive documents. Registration is open; rate limits are applied by the server. Unit tests do not replace live integration tests. Review before merging.
+
+## בדיקות אוטומטיות
+
+```bash
+npm install
+npm test
+npx playwright install chromium
+npm run test:e2e
+npm run test:all
+```
+
+- `npm test`: בדיקות היחידה וכן בדיקות אינטגרציה מול ה-API האמיתי ומסד PostgreSQL מבודד (PGlite), שמופעל באמצעות כל המיגרציות של הפרויקט. כולל אימות, העלאה והורדה, שלוש גרסאות סיכום, כל שילובי הכמויות ורמות הקושי בשני סוגי המבחנים, ציון ומשוב, היסטוריה, צ'אט, העברת משימות לרקע, מקרי כשל ובידוד משתמשים.
+- `npm run test:e2e`: בדיקות Playwright של ממשק המשתמש בדפדפן Chromium במחשב ובתצוגת מובייל. השרת המבודד מריץ את קוד הממשק שנבנה ואת ה-API.
+- `npm run test:all`: שתי חבילות הבדיקות ברצף.
+- משתנה `PLAYWRIGHT_CHROMIUM_EXECUTABLE` אופציונלי מאפשר שימוש בדפדפן מותקן במקום הורדת Chromium של Playwright.
+
+שירותי Google Gemini, Netlify Identity ואחסון Blobs מוחלפים במימושי בדיקה מקומיים ודטרמיניסטיים. הבדיקות אינן פונות לשירותים חיצוניים, אינן דורשות מפתחות אמיתיים ואינן משנות נתוני משתמשים פעילים. בדיקות אלו אינן תחליף לבדיקת תקינות מודל Gemini חי, למשל איכות הסיכום, או לאימות שליחת דוא"ל בפועל בסביבת Netlify.
+
+Netlify ממשיך להריץ `npm test` לפני בנייה; בדיקות הדפדפן מופעלות בנפרד כדי לא להוריד דפדפן או להאריך את הפריסה. ניתן להריץ אותן מקומית, או ב-GitHub Actions לפי צורך.
