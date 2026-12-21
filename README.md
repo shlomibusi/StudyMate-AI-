@@ -48,3 +48,5 @@ tests/
 ```
 
 לאחר הרצת בדיקות הדפדפן, הצגת הדוח: `npx playwright show-report tests/results/report`.
+
+לפירוט מטריצת הכיסוי, בדיקות האיכות והאבטחה, ובדיקות הקבלה הידניות מול שירותי הענן: [tests/README.md](tests/README.md).
