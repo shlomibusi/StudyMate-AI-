@@ -10,7 +10,7 @@ export const PASSWORD='Test-only-password-123';
 export const MATERIAL='מערכת הפעלה מנהלת את משאבי המחשב. תהליך הוא תוכנית בביצוע. תהליכון הוא יחידת ביצוע בתוך תהליך. זיכרון וירטואלי מאפשר הפרדה בין כתובות לוגיות לפיזיות. '.repeat(4);
 const identityScope=new AsyncLocalStorage();
 const PRIVATE_KEY='offline-test-key-not-a-real-secret';
-const migrations=new URL('../netlify/database/migrations/',import.meta.url);
+const migrations=new URL('../../netlify/database/migrations/',import.meta.url);
 const clone=value=>structuredClone(value);
 const json=(data,status=200)=>Response.json(data,{status});
 const candidate=text=>json({candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]});
@@ -97,10 +97,10 @@ export async function createHarness(){
   }
   throw Error('Unexpected external network request: '+url.hostname);
  });
- const {default:handler}=await import('../backend/functions/api.mjs');
- const {default:background}=await import('../backend/functions/ai-background.mjs');
- const {default:legacyBackground}=await import('../backend/functions/generate-background.mjs');
- const {default:legacyStatus}=await import('../backend/functions/generation-status.mjs');
+ const {default:handler}=await import('../../backend/functions/api.mjs');
+ const {default:background}=await import('../../backend/functions/ai-background.mjs');
+ const {default:legacyBackground}=await import('../../backend/functions/generate-background.mjs');
+ const {default:legacyStatus}=await import('../../backend/functions/generation-status.mjs');
  const dispatch=(request,profile=null,fn=handler)=>identityScope.run(profile,()=>fn(request,{ip:'test-'+(profile?.email||'anonymous')}));
  async function request(action,{body,id,cookie,profile,origin=ORIGIN,method,file}={}){
   const url=new URL('/.netlify/functions/api',origin);url.searchParams.set('action',action);if(id)url.searchParams.set('id',id);
