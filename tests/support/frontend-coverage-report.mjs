@@ -27,4 +27,8 @@ if(!report.length)throw Error('No frontend coverage was captured');
 const total=report.reduce((a,r)=>a+r.totalCharacters,0),covered=report.reduce((a,r)=>a+r.executedCharacters,0);
 const result={metric:'V8 executed JavaScript UTF-16 character ranges for visited application assets; not line, branch or whole-repository coverage',complete:run.status===0,assets:report,overallPercent:+(100*covered/total).toFixed(2)};
 await mkdir('tests/results',{recursive:true});await writeFile('tests/results/frontend-coverage.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));
-process.exitCode=run.status??1;
+// Regression floor, not a claim of complete coverage. Fail incomplete and below-floor runs.
+const minimum=73;
+if(result.overallPercent<minimum)console.error('Frontend coverage below '+minimum+'%: '+result.overallPercent+'%');
+process.exitCode=run.status!==0?run.status??1:result.overallPercent<minimum?1:0;
+

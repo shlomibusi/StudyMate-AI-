@@ -1,0 +1,48 @@
+# Coverage and test verification
+
+## Local verification (Node 24)
+
+The offline unit/integration suite was run from the main branch before and after
+the additions, using PGlite and mocked external services. No paid AI calls,
+production test accounts or real user records are involved in these runs.
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Unit/integration tests passed | 82 | 95 |
+| Failed or skipped unit/integration tests | 0 | 0 |
+| Backend lines | 81.09% | 100.00% |
+| Backend branches | 83.25% | 88.77% |
+| Backend functions | 78.65% | 91.26% |
+| Local load scenarios passed | — | 2 |
+
+The 100% figure applies to backend lines only, not branches, function coverage,
+frontend code, real-world reliability or security guarantees. CI has regression
+floors of 100% backend lines, 85% branches, 85% functions and 73% frontend
+executed-character coverage. These are minimums, not a claim that every
+behavior is tested.
+
+The prior successful GitHub Actions run (50862235366) recorded 73.03% frontend
+character coverage; it predates these changes. Browser installation was blocked
+in the local execution environment, so the new browser tests and frontend
+coverage need verification by the PR's GitHub Actions run.
+
+Browser PDF tests now validate the application's actual HTML print document on
+all supported browser engines; Chromium additionally generates and parses a PDF.
+Native operating-system save dialogs remain a manual check. The math adapter
+test uses a deterministic renderer stub, not the actual CDN renderer.
+
+Run the offline checks with:
+```sh
+npm ci
+npm run test:coverage
+npm run test:load
+npx playwright install --with-deps chromium firefox webkit
+npm run test:frontend-coverage
+npm run test:e2e
+npm run test:cross-browser
+```
+
+The workflow also offers an explicit read-only production smoke check through
+manual dispatch. Authenticated live tests require a verified dedicated synthetic
+test user and explicit opt-in. Live Gemini evaluation requires separate
+authorization and a confirmed free-tier configuration. Neither was run locally.

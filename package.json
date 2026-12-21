@@ -10,7 +10,7 @@
     "test": "node --experimental-test-module-mocks --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=tests/results/unit-integration.xml tests/unit/*.test.mjs tests/integration/*.test.mjs",
     "test:e2e": "playwright test --project=chromium --project=mobile-chromium",
     "test:all": "npm test && npm run test:e2e",
-    "test:coverage": "node --experimental-test-module-mocks --experimental-test-coverage --test-coverage-include=backend/**/*.mjs --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=tests/results/backend-coverage.lcov tests/unit/*.test.mjs tests/integration/*.test.mjs",
+    "test:coverage": "node --experimental-test-module-mocks --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=85 --test-coverage-functions=85 --test-coverage-include=backend/**/*.mjs --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=tests/results/backend-coverage.lcov tests/unit/*.test.mjs tests/integration/*.test.mjs",
     "test:load": "node --experimental-test-module-mocks --test --test-reporter=spec tests/load/*.test.mjs",
     "test:cross-browser": "playwright test --project=firefox --project=webkit",
     "test:live": "playwright test --config=tests/live/playwright.live.config.mjs",
@@ -31,3 +31,4 @@
     "@playwright/test": "1.66.1"
   }
 }
+

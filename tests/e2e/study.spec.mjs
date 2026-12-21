@@ -244,13 +244,17 @@ test('accessibility: small viewport, meaningful navigation and summary live labe
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
 
-test('PDF export: generate and parse actual Chromium PDF bytes from application print document',async({page,browser,browserName},testInfo)=>{
- test.skip(browserName!=='chromium','Chromium page.pdf() is required; native OS save dialog is a manual check');
+test('PDF export: verify printable Hebrew document on every browser; parse PDF bytes on Chromium',async({page,browser,browserName},testInfo)=>{
  const account=email();await register(page,account);await login(page,account);await addMaterial(page);await generateShort(page);
  await page.addInitScript(()=>{window.print=()=>{}});
  await page.locator('#exportPdf').click();
  const contents=page.frameLocator('iframe').locator('article');await expect(contents).toContainText('סיכום לימודי');
  const frame=page.frames().find(f=>f.url()==='about:srcdoc');expect(frame).toBeTruthy();
+ await expect(frame.locator('html')).toHaveAttribute('dir','rtl');
+ await expect(frame.locator('html')).toHaveAttribute('lang','he');
+ await expect(contents).toHaveAttribute('dir','rtl');
+ // Native PDF generation is only available in Chromium; the real print document is checked above on every engine.
+ if(browserName!=='chromium')return;
  const html=await frame.content();const printPage=await browser.newPage();
  try{
   await printPage.route('**/*',r=>r.abort());await printPage.setContent(html);
@@ -263,4 +267,23 @@ test('PDF export: generate and parse actual Chromium PDF bytes from application 
   expect(doc.text).toMatch(/[\u0590-\u05ff]/);
   await testInfo.attach('generated-summary-pdf',{body:bytes,contentType:'application/pdf'});
  }finally{await printPage.close()}
+});
+
+
+test('math rendering adapter observes updated learning content and uses safe renderer options',async({page})=>{
+ // No CDN dependency: test our adapter and its options, not KaTeX's own layout engine.
+ await page.addInitScript(()=>{
+  window.mathCalls=[];
+  window.renderMathInElement=(element,options)=>{
+   window.mathCalls.push({id:element.id,trust:options.trust,throwOnError:options.throwOnError,ignoredTags:options.ignoredTags,text:element.textContent});
+   if(element.id==='quizArea'&&element.textContent.includes('simulate renderer failure'))throw Error('simulated renderer failure');
+  };
+ });
+ await page.goto('/');
+ const account=email();await register(page,account);await login(page,account);
+ await expect.poll(()=>page.evaluate(()=>window.mathCalls.some(c=>c.id==='summaryOutput'&&c.trust===false&&c.throwOnError===false&&c.ignoredTags.includes('code')))).toBe(true);
+ await page.evaluate(()=>{document.querySelector('#quizArea').textContent='simulate renderer failure';document.querySelector('#summaryOutput').textContent='formula test: $x^2$';});
+ await expect.poll(()=>page.evaluate(()=>window.mathCalls.some(c=>c.id==='summaryOutput'&&c.text.includes('$x^2$')))).toBe(true);
+ await page.evaluate(()=>{document.querySelector('#summaryOutput').textContent='updated formula: $y^2$';});
+ await expect.poll(()=>page.evaluate(()=>window.mathCalls.some(c=>c.id==='summaryOutput'&&c.text.includes('$y^2$')))).toBe(true);
 });
