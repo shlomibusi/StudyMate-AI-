@@ -20,7 +20,7 @@ export async function createHarness(){
  await db.waitReady;
  for(const file of (await readdir(migrations)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(file,migrations),'utf8'));
  const stores=new Map(), identities=new Map(), recovery=new Map(), calls=[];
- const state={aiStatus:null,aiMalformed:false,blobFailure:false,aiOverride:null};
+ const state={aiStatus:null,aiMalformed:false,blobFailure:false,aiOverride:null,jobWriteFailure:false,openAiResponse:null};
  const savedEnv={...process.env};
  process.env.AI_PROVIDER='gemini';
  process.env.GEMINI_API_KEY=PRIVATE_KEY;
@@ -39,7 +39,7 @@ export async function createHarness(){
   if(!stores.has(name))stores.set(name,new Map());
   const map=stores.get(name);
   return {
-   async set(key,value){if(state.blobFailure)throw Error('test storage failure');map.set(key,clone(value));},
+   async set(key,value){if(state.jobWriteFailure&&name.startsWith('studymate-ai-jobs-')){state.jobWriteFailure=false;throw Error('test job write failure')}if(state.blobFailure)throw Error('test storage failure');map.set(key,clone(value));},
    async setJSON(key,value){map.set(key,clone(value));},
    async get(key){return map.has(key)?clone(map.get(key)):null;},
    async delete(key){map.delete(key);}
@@ -51,6 +51,11 @@ export async function createHarness(){
  mock.module('@netlify/identity',{namedExports:{getUser:async()=>identityScope.getStore()??null}});
  const fetchMock=mock.method(globalThis,'fetch',async (input,opts={})=>{
   const url=new URL(String(input));
+  if(url.hostname==='api.openai.com'){
+   assert.equal(opts.headers.Authorization,'Bearer offline-openai-test-key');
+   assert.ok(state.openAiResponse,'Unexpected OpenAI call');
+   return state.openAiResponse.clone();
+  }
   if(url.hostname==='generativelanguage.googleapis.com'){
    assert.equal(opts.headers['x-goog-api-key'],PRIVATE_KEY,'Only fake credential may be sent');
    if(url.pathname.endsWith('/models'))return json({models:[{name:'models/gemini-test-flash',supportedGenerationMethods:['generateContent']}]});
@@ -137,3 +142,4 @@ export async function expectJson(response,status){
  assert.equal(response.status,status,await response.clone().text());
  return response.json();
 }
+

@@ -1,7 +1,14 @@
 name: StudyMate automated tests
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      live_smoke:
+        description: "Run read-only smoke against Netlify production"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -34,3 +41,16 @@ jobs:
           name: studymate-test-results
           path: tests/results/
           retention-days: 7
+
+  live-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.live_smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run test:production
+        env:
+          STUDYMATE_LIVE_CONFIRM: I_ACCEPT_LIVE_REQUESTS
