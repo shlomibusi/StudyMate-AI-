@@ -47,3 +47,37 @@ For each artifact record factual correctness, source coverage, language readabil
 - Save a PDF using the real browser print dialog and verify all pages, Hebrew RTL, content, page breaks and formulas; open the exported .doc in Word or a compatible editor.
 - Verify audible Hebrew playback, supported voices, pause/resume, rate adjustment, stop and navigation on a physical phone and desktop. Browser/OS voice support varies.
 - Test keyboard navigation, focus, zoom and small touch screens on real devices.
+
+## Extended verification and coverage
+
+The normal `npm run test:all` remains offline and needs only Chromium. Additional commands:
+
+| Command | Scope and output |
+|---|---|
+| `npm run test:coverage` | Node V8 line, branch and function coverage of backend files loaded by the test suites; terminal report and `tests/results/backend-coverage.lcov`. The denominator includes legacy backend handlers imported by the harness but is not whole-repository coverage. |
+| `npm run test:frontend-coverage` | Chromium desktop suite with V8 JS ranges; `tests/results/frontend-coverage.json` reports union of executed character ranges in visited application assets. This is **not** frontend branch/line coverage or whole-repository coverage. Requires Chromium. |
+| `npm run test:load` | Bounded, local 8-user concurrent workflow and competing submissions. Records p50/p95/max duration of each operation to `tests/results/local-load.json`. External services are simulated; no claim about actual production load capacity or SLA. |
+| `npm run test:cross-browser` | Firefox and WebKit regression suites. Install them first with `npx playwright install firefox webkit` (on Linux use `--with-deps` if needed). Chromium-specific PDF byte generation is explicitly skipped on these two engines. |
+| `npm run test:e2e` | Desktop and emulated mobile Chromium, including keyboard/name/live-region/selected contrast checks and actual generated PDF byte parsing. These checks do not constitute WCAG certification or a native print-dialog test. |
+| `npm run test:manual` | Interactive human acceptance checklist; writes `tests/results/manual-acceptance.json`. Answer not-tested when you did not perform the check. No external calls. |
+
+The GitHub workflow runs offline backend coverage, local concurrency, Chromium desktop/mobile, Firefox and WebKit for pull requests. It uploads reports as short-retention artifacts. GitHub-hosted runners may use the repository/account's included Actions minutes; review the account quota before enabling additional runs. It never runs live tests, receives real secrets or deploys production. The HTML Playwright report is archived separately per browser group in CI.
+
+### Explicit opt-in for real deployment tests
+
+Neither `test:all` nor CI runs these commands. The owner must confirm the Gemini project is on the free tier and no paid billing is enabled before opting into live AI. Netlify requests may use hosting credits. Use a verified **dedicated synthetic** test account, not an ordinary user's account. Do not commit credentials or include them in screenshots, reports or console output. The production test performs four read-only requests; no AI is invoked. Live browser tests create and clean up one uniquely named synthetic document; the optional AI path invokes up to four application jobs sequentially, with no test retries (the server may make multiple provider calls within a job). Stop on errors/quota exhaustion. Never run load tests against production.
+
+Example Windows CMD environment settings:
+
+```bat
+set STUDYMATE_LIVE_CONFIRM=I_ACCEPT_LIVE_REQUESTS
+set STUDYMATE_LIVE_URL=https://studymate-ai-ghq4.netlify.app
+npm run test:production
+```
+
+For authenticated live storage and Identity verification, additionally set `STUDYMATE_DEDICATED_TEST_ACCOUNT=YES`, `STUDYMATE_TEST_EMAIL` and `STUDYMATE_TEST_PASSWORD` locally in your session (use a dedicated verified test account). Then run `npm run test:live`. Set `STUDYMATE_RUN_LIVE_AI=YES` **only** if deliberately opting into actual Gemini calls; the test writes synthetic summary, questions and chat artifacts for human review. Clear those environment variables after the run. Email receipt, reset links, real speaker audio, native PDF saving, screen reader behavior and factual quality need human verification via `npm run test:manual`. No tests on unpaid/authorized services are enabled automatically; missing consent explicitly skips the live suites.
+
+### Metrics and limitations
+Coverage must be reported separately from test pass rate. Passing a mocked AI regression is not proof of factual correctness in live AI. Generated browser PDF bytes are parsed in Chromium; actual OS print saving remains manual. The screen-reader checklist verifies perceptual accessibility that DOM assertions cannot prove.
+
+Firefox returned the correct WebP attachment from the authenticated endpoint but did not emit Playwright's download event in the local runner. For WebP on non-Chromium, verify the linked HTTP response and exact bytes; native WebP download is a separate manual browser check. Other extensions use the native download event.

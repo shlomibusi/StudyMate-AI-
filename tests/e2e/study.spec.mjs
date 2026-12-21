@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect} from '../support/browser-coverage.mjs';
 import {randomUUID} from 'node:crypto';
 const pass='Test-only-password-123';
 const email=()=> 'browser-'+randomUUID()+'@example.test';
@@ -66,7 +66,7 @@ test('a second user sees no other user materials or scores; own document can be 
  await logout(page);await login(page,a);await nav(page,'library');await expect(page.locator('#libraryList')).toContainText('מערכות הפעלה');
 });
 
-test('file picker validates and uploads every supported format, preserves exact original downloads',async({page})=>{
+test('file picker validates and uploads every supported format, preserves exact original downloads',async({page,browserName})=>{
  const {sampleFile}=await import('../support/fixtures.mjs');
  const {readFile}=await import('node:fs/promises');
  const account=email();await register(page,account);await login(page,account);
@@ -77,9 +77,18 @@ test('file picker validates and uploads every supported format, preserves exact 
   await expect(page.locator('#library')).toHaveClass(/active/);
   const row=page.locator('#libraryList .doc').filter({hasText:name.replace(/\.[^.]+$/,'')}).last();
   // Images have identical base names, so select the newly added document via its exact name.
-  const download=page.waitForEvent('download');
-  await row.getByText('הורדת מקור',{exact:true}).click();
-  const file=await download;expect(await readFile(await file.path())).toEqual(bytes);
+  const link=row.getByText('הורדת מקור',{exact:true});
+  if(browserName!=='chromium'&&f.type==='image/webp'){
+   // Firefox delivered HTTP 200 + attachment but did not emit a Playwright
+   // download event for WebP. Validate the actual authenticated link response;
+   // native WebP download on non-Chromium remains a manual acceptance check.
+   const response=await page.request.get(await link.getAttribute('href'));
+   expect(response.status()).toBe(200);expect(response.headers()['content-disposition']).toMatch(/^attachment/);
+   expect(await response.body()).toEqual(bytes);
+  }else{
+   const [file]=await Promise.all([page.waitForEvent('download',{timeout:15000}),link.click()]);
+   expect(await readFile(await file.path())).toEqual(bytes);
+  }
   page.once('dialog',dialog=>dialog.accept());await row.locator('[data-delete]').click();
   await expect(page.locator('#libraryList')).toHaveText('אין מסמכים');
  }
@@ -193,4 +202,65 @@ test('progress computes averages and best scores and filters material; graded an
  await page.locator('#progressSearch').fill('מערכות');await expect(page.locator('#progressSubjects')).toContainText('מערכות הפעלה');
  await page.locator('#history tr').filter({hasText:'80%'}).getByText('פתיחה').click();
  await expect(page.locator('#examDetail')).toContainText('ציון: 80%');await expect(page.locator('#examDetail')).toContainText('תשובה נכונה');
+});
+
+test('accessibility: Hebrew RTL, named login controls, keyboard focus and live status',async({page})=>{
+ await page.goto('/');
+ const html=page.locator('html');await expect(html).toHaveAttribute('lang','he');await expect(html).toHaveAttribute('dir','rtl');
+ const emailInput=page.getByRole('textbox',{name:'דוא״ל'});await expect(emailInput).toBeVisible();
+ await expect(page.getByLabel('סיסמה',{exact:true})).toBeVisible();
+ const submit=page.getByRole('button',{name:'התחברות',exact:true});await expect(submit).toBeVisible();
+ // Begin at the first control, then use real sequential keyboard navigation.
+ await emailInput.focus();await page.keyboard.press('Tab');await expect(page.locator('#password')).toBeFocused();
+ await page.keyboard.press('Tab');await expect(submit).toBeFocused();
+ await expect(page.locator('#authStatus')).toHaveAttribute('aria-live','polite');
+ await expect(page.locator('#authStatus')).toHaveAttribute('role','status');
+ await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'שכחתי סיסמה'})).toBeFocused();
+ await page.keyboard.press('Enter');await expect(page.locator('#recoverForm')).toBeVisible();
+ await expect(page.getByRole('button',{name:'שליחת קישור לאיפוס'})).toBeVisible();
+});
+
+test('accessibility: primary login button contrast and keyboard focus indicator',async({page})=>{
+ await page.goto('/');
+ const button=page.locator('#loginSubmit');await page.locator('#password').focus();await page.keyboard.press('Tab');await expect(button).toBeFocused();
+ const style=await button.evaluate(el=>{
+  const s=getComputedStyle(el);
+  function lum(color){const rgb=color.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4});return 0.2126*rgb[0]+0.7152*rgb[1]+0.0722*rgb[2]}
+  const a=lum(s.color),b=lum(s.backgroundColor);return {ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05),outline:s.outlineStyle,outlineWidth:parseFloat(s.outlineWidth),shadow:s.boxShadow,background:s.backgroundColor};
+ });
+ // This selected control has a solid background; this is not a full WCAG audit.
+ expect(style.background).not.toBe('rgba(0, 0, 0, 0)');expect(style.ratio).toBeGreaterThanOrEqual(4.5);
+ expect((style.outline!=='none'&&style.outlineWidth>0)||style.shadow!=='none').toBe(true);
+});
+
+test('accessibility: small viewport, meaningful navigation and summary live labels',async({page})=>{
+ const account=email();await register(page,account);await login(page,account);await addMaterial(page);await generateShort(page);
+ await expect(page.locator('#summaryOutput')).toHaveAttribute('aria-label','תוכן הסיכום');
+ await expect(page.getByRole('button',{name:'הורדת הסיכום ל־Word'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'שמירת הסיכום כ־PDF'})).toBeVisible();
+ await expect(page.locator('#speechStatus')).toHaveAttribute('aria-live','polite');
+ await expect(page.getByLabel('מהירות הקראה')).toBeVisible();
+ // At desktop and mobile viewports there must be no horizontal document overflow.
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+
+test('PDF export: generate and parse actual Chromium PDF bytes from application print document',async({page,browser,browserName},testInfo)=>{
+ test.skip(browserName!=='chromium','Chromium page.pdf() is required; native OS save dialog is a manual check');
+ const account=email();await register(page,account);await login(page,account);await addMaterial(page);await generateShort(page);
+ await page.addInitScript(()=>{window.print=()=>{}});
+ await page.locator('#exportPdf').click();
+ const contents=page.frameLocator('iframe').locator('article');await expect(contents).toContainText('סיכום לימודי');
+ const frame=page.frames().find(f=>f.url()==='about:srcdoc');expect(frame).toBeTruthy();
+ const html=await frame.content();const printPage=await browser.newPage();
+ try{
+  await printPage.route('**/*',r=>r.abort());await printPage.setContent(html);
+  const bytes=await printPage.pdf({format:'A4',printBackground:true,path:testInfo.outputPath('summary.pdf')});
+  expect(bytes.subarray(0,5).toString()).toBe('%PDF-');expect(bytes.length).toBeGreaterThan(1000);
+  const {createRequire}=await import('node:module');const require=createRequire(import.meta.url);
+  const parse=require('pdf-parse/lib/pdf-parse.js');const doc=await parse(new Uint8Array(bytes));
+  expect(doc.numpages).toBeGreaterThanOrEqual(1);expect(doc.text.replace(/\s/g,'').length).toBeGreaterThan(50);
+  // Hebrew can be returned in visual order by PDF.js; verify text is present rather than requiring logical ordering.
+  expect(doc.text).toMatch(/[\u0590-\u05ff]/);
+  await testInfo.attach('generated-summary-pdf',{body:bytes,contentType:'application/pdf'});
+ }finally{await printPage.close()}
 });
