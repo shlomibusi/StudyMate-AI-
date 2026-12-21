@@ -30,7 +30,7 @@ jobs:
       - run: npm run test:coverage
       - run: npm run test:load
       - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:frontend-coverage
+      - run: npm run test:client-coverage
       - run: cp -r tests/results/report tests/results/report-desktop
       - run: npx playwright test --project=mobile-chromium
       - run: cp -r tests/results/report tests/results/report-mobile

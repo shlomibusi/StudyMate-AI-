@@ -10,20 +10,20 @@ production test accounts or real user records are involved in these runs.
 | --- | ---: | ---: |
 | Unit/integration tests passed | 82 | 95 |
 | Failed or skipped unit/integration tests | 0 | 0 |
-| Backend lines | 81.09% | 100.00% |
-| Backend branches | 83.25% | 88.77% |
-| Backend functions | 78.65% | 91.26% |
+| Server lines | 81.09% | 100.00% |
+| Server branches | 83.25% | 88.77% |
+| Server functions | 78.65% | 91.26% |
 | Local load scenarios passed | — | 2 |
 
-The 100% figure applies to backend lines only, not branches, function coverage,
-frontend code, real-world reliability or security guarantees. CI has regression
-floors of 100% backend lines, 85% branches, 85% functions and 73% frontend
+The 100% figure applies to server lines only, not branches, function coverage,
+client code, real-world reliability or security guarantees. CI has regression
+floors of 100% server lines, 85% branches, 85% functions and 73% client
 executed-character coverage. These are minimums, not a claim that every
 behavior is tested.
 
-The prior successful GitHub Actions run (50862235366) recorded 73.03% frontend
+The prior successful GitHub Actions run (50862235366) recorded 73.03% client
 character coverage; it predates these changes. Browser installation was blocked
-in the local execution environment, so the new browser tests and frontend
+in the local execution environment, so the new browser tests and client
 coverage need verification by the PR's GitHub Actions run.
 
 Browser PDF tests now validate the application's actual HTML print document on
@@ -37,7 +37,7 @@ npm ci
 npm run test:coverage
 npm run test:load
 npx playwright install --with-deps chromium firefox webkit
-npm run test:frontend-coverage
+npm run test:client-coverage
 npm run test:e2e
 npm run test:cross-browser
 ```
@@ -46,3 +46,12 @@ The workflow also offers an explicit read-only production smoke check through
 manual dispatch. Authenticated live tests require a verified dedicated synthetic
 test user and explicit opt-in. Live Gemini evaluation requires separate
 authorization and a confirmed free-tier configuration. Neither was run locally.
+
+## Client/server directory migration
+
+The same offline tests were rerun after moving the application source to
+`client/` and `server/`: 95/95 tests passed, 2/2 local load tests passed,
+server line coverage remained 100%, branch coverage 88.77%, and function
+coverage 91.26%. A clean client build produced the same 29 files with matching
+SHA-256 checksums before and after the directory migration. Browser and live
+deployment verification are separate from these local checks.

@@ -3,11 +3,45 @@
 מערכת למידה בעברית: Netlify Functions, Netlify Database (PostgreSQL), Netlify Blobs, Gemini (default).
 
 ## Project structure
-- `frontend/`: browser HTML and JavaScript, copied to `dist/` by the build.
-- `backend/functions/`: Netlify Functions API.
-- `backend/lib/`: server-side security helpers.
+- `client/`: browser HTML and JavaScript, copied to `dist/` by the build.
+- `server/functions/`: Netlify Functions API.
+- `server/lib/`: server-side security helpers.
 - `netlify/database/migrations/`: managed database migrations (kept in Netlify's expected location).
-- `test/`: automated tests.
+- `tests/`: automated tests.
+
+## Client / server layout
+
+```text
+client/
+  index.html
+  pages/
+  css/
+  js/
+server/
+  functions/
+  lib/
+netlify/
+  database/migrations/
+scripts/
+tests/
+```
+
+Both source directories use the shared root Node.js package. The client build
+publishes only `dist/`; Netlify deploys functions separately from
+`server/functions/`. Public API URLs remain `/.netlify/functions/...`.
+The database migrations remain in Netlify's expected directory.
+
+Local development from the repository root (after linking the Netlify site and
+configuring its environment variables):
+
+```bash
+npm ci
+npm run build
+npx netlify dev
+```
+
+The build can run on its own, but the full client needs the Netlify Functions
+API for login, uploads and AI. Use Netlify Dev to run the complete application.
 
 ## Setup
 Netlify Database is provisioned by Netlify when it detects @netlify/database. SQL migrations in netlify/database/migrations are automatically applied before publication. No external DATABASE_URL is required. The existing Neon HTTP driver uses the managed connection string to preserve parameterized queries and transactions.
@@ -15,7 +49,7 @@ Set GEMINI_API_KEY in Netlify Functions environment variables; optionally GEMINI
 Run npm install, npm test and npm run build with Node 22. Before merging a PR, verify the deploy log and /.netlify/functions/api?action=health, then test registration, login, uploads, summaries, quizzes, grades and isolation between two test accounts. Preview database branches are managed by Netlify. No external data import is performed.
 
 ## Limitations
-No OCR, email verification, password recovery, or migration of existing browser-local records yet. Do not use sensitive documents. Registration is open; rate limits are applied by the server. Unit tests do not replace live integration tests. Review before merging.
+OCR, email confirmation and password recovery are implemented; live service behavior must be verified separately. No automatic migration of existing browser-local records. Do not use sensitive documents. Registration is open; rate limits are applied by the server. Unit tests do not replace live integration tests. Review before merging.
 
 ## בדיקות אוטומטיות
 
@@ -53,8 +87,9 @@ tests/
 
 ### הרחבות בדיקות
 - `npm run test:coverage` — מדידת כיסוי קוד השרת (שורות, הסתעפויות ופונקציות).
-- `npm run test:frontend-coverage` — מדידת טווחי קוד JavaScript שהופעלו בדפדפן Chromium.
+- `npm run test:client-coverage` — מדידת טווחי קוד JavaScript שהופעלו בדפדפן Chromium. הפקודה הישנה נשמרה ככינוי לתאימות בלבד.
 - `npm run test:load` — בדיקת עבודה מקבילית מבודדת.
 - `npm run test:cross-browser` — Firefox ו-WebKit לאחר התקנת הדפדפנים.
 - `npm run test:manual` — תיעוד בדיקות קבלה אנושיות.
 - בדיקות הענן וה-AI החי הן בהפעלה מפורשת בלבד. ראו [מדריך הבדיקות](tests/README.md).
+

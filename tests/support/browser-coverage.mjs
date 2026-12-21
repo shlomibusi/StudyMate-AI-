@@ -4,7 +4,7 @@ import {dirname} from 'node:path';
 export {expect};
 export const test=base.extend({
  applicationCoverage:[async({page,browserName},use,testInfo)=>{
-  const enabled=process.env.STUDYMATE_FRONTEND_COVERAGE==='1'&&browserName==='chromium';
+  const enabled=process.env.STUDYMATE_CLIENT_COVERAGE==='1'&&browserName==='chromium';
   if(enabled)await page.coverage.startJSCoverage({resetOnNavigation:false});
   try{await use()}finally{
    if(enabled){
@@ -25,8 +25,9 @@ export const test=base.extend({
      if(typeof entry.source!=='string')throw Error('Missing source for '+url.pathname);
      return [{path:url.pathname,text:entry.source,ranges:used}];
     });
-    const path=testInfo.outputPath('frontend-v8-coverage.json');await mkdir(dirname(path),{recursive:true});await writeFile(path,JSON.stringify(local));
+    const path=testInfo.outputPath('client-v8-coverage.json');await mkdir(dirname(path),{recursive:true});await writeFile(path,JSON.stringify(local));
    }
   }
  },{auto:true}],
 });
+

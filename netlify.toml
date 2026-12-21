@@ -1,7 +1,7 @@
 [build]
   command = "npm test && npm run build"
   publish = "dist"
-  functions = "backend/functions"
+  functions = "server/functions"
 [build.environment]
   NODE_VERSION = "22"
 [functions]
@@ -83,3 +83,4 @@
   from = "/chat/"
   to = "/index.html"
   status = 200
+

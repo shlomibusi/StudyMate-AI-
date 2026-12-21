@@ -105,10 +105,10 @@ export async function createHarness(){
   }
   throw Error('Unexpected external network request: '+url.hostname);
  });
- const {default:handler}=await import('../../backend/functions/api.mjs');
- const {default:background}=await import('../../backend/functions/ai-background.mjs');
- const {default:legacyBackground}=await import('../../backend/functions/generate-background.mjs');
- const {default:legacyStatus}=await import('../../backend/functions/generation-status.mjs');
+ const {default:handler}=await import('../../server/functions/api.mjs');
+ const {default:background}=await import('../../server/functions/ai-background.mjs');
+ const {default:legacyBackground}=await import('../../server/functions/generate-background.mjs');
+ const {default:legacyStatus}=await import('../../server/functions/generation-status.mjs');
  const dispatch=(request,profile=null,fn=handler)=>identityScope.run(profile,()=>fn(request,{ip:'test-'+(profile?.email||'anonymous')}));
  async function request(action,{body,id,cookie,profile,origin=ORIGIN,method,file}={}){
   const url=new URL('/.netlify/functions/api',origin);url.searchParams.set('action',action);if(id)url.searchParams.set('id',id);
