@@ -7,14 +7,20 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test"
+    "test": "node --experimental-test-module-mocks --test test/*.test.mjs",
+    "test:e2e": "playwright test",
+    "test:all": "npm test && npm run test:e2e"
   },
   "dependencies": {
-    "@netlify/blobs": "^9.1.0",
     "@neondatabase/serverless": "^1.0.0",
-    "pdf-parse": "^1.1.1",
+    "@netlify/blobs": "^9.1.0",
     "@netlify/database": "latest",
     "@netlify/identity": "latest",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "pdf-parse": "^1.1.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@playwright/test": "1.66.1"
   }
 }

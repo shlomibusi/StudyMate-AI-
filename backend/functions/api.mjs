@@ -371,7 +371,7 @@ export default async function handler(req,context,background=false){
   let body,mime;
   if(/\.pdf$/i.test(filename)&&bytes.subarray(0,5).toString()==='%PDF-'){
    mime='application/pdf';
-   try{const parse=require('pdf-parse/lib/pdf-parse.js');body=(await parse(bytes,{max:80})).text}catch{fail(422,'לא ניתן לקרוא את ה-PDF')}
+   try{const parse=require('pdf-parse/lib/pdf-parse.js');body=(await parse(new Uint8Array(bytes),{max:80})).text}catch{fail(422,'לא ניתן לקרוא את ה-PDF')}
   }else if(/\.txt$/i.test(filename)){
    mime='text/plain';
    try{body=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{fail(422,'קובץ TXT חייב להיות ב-UTF-8')}
