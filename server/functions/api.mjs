@@ -8,6 +8,8 @@ import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {digest,token,hashPassword,verifyPassword,validQuiz,validQuestion,gradeQuestions} from '../lib/security.mjs';
 import {validHebrewOutput,validStudyLanguage} from '../lib/language.mjs';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {MAX_GEMINI_ATTEMPTS,MAX_GEMINI_JOB_CALLS,retryDelay,chooseModel} from '../lib/gemini-retry.mjs';
 const require=createRequire(import.meta.url);
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}});
@@ -30,11 +32,13 @@ async function ai(action,text,settings){
  const base='https://generativelanguage.googleapis.com/v1beta/';
  const headers={'x-goog-api-key':key,'Content-Type':'application/json'};
  const deadline=settings.deadline??(Date.now()+(settings.background?240000:24000));
+ const retryState=settings.retryState??{calls:0,overloaded:new Map()};
  // Keep the existing invocation deadline; allocate generation time according to the operation.
  const generationBudget=()=>Math.max(1000,deadline-Date.now()-(settings.image?500:6500));
  async function request(url,options={},budget=45000){
   const remaining=deadline-Date.now();
   if(remaining<1000)fail(504,'Gemini: זמן ההמתנה הסתיים');
+  if(url.endsWith(':generateContent')){if(retryState.calls>=MAX_GEMINI_JOB_CALLS)throw Object.assign(new Error('Gemini: מגבלת הניסיונות למשימה מוצתה. נסה שוב בעוד מספר דקות.'),{status:503,providerUnavailable:true});retryState.calls++}
   try{return await fetch(url,{...options,headers,signal:AbortSignal.timeout(Math.min(remaining,budget))})}
   catch(e){console.error('Gemini network',e.name);return new Response(null,{status:504})}
  }
@@ -71,20 +75,33 @@ async function ai(action,text,settings){
   }catch{return value}
  }
  let status=504,lastReason='timeout',attempt=0;
- for(const model of [...candidates,...candidates.slice(0,1)].slice(0,3)){
-  attempt++;
+ const attempted=new Map(),missing=new Set();
+ while(attempt<MAX_GEMINI_ATTEMPTS){
   if(deadline-Date.now()<3000)break;
-  const res=await request(base+model.name+':generateContent',{method:'POST',body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{parts:[{text},...(settings.image?[{inlineData:settings.image}]:[])]}],generationConfig:{...(/gemini-2\.5-flash/i.test(model.name)?{thinkingConfig:{thinkingBudget:0}}:{}),responseMimeType:action==='summary'?'text/plain':'application/json',...(action==='quiz'?{responseSchema:{type:'OBJECT',required:['questions'],properties:{questions:{type:'ARRAY',minItems:settings.count,maxItems:settings.count,items:{type:'OBJECT',required:['question','options','correct','explanation'],properties:{question:{type:'STRING'},options:{type:'ARRAY',minItems:4,maxItems:4,items:{type:'STRING'}},correct:{type:'INTEGER',minimum:0,maximum:3},explanation:{type:'STRING'}}}}}}}:{}),...(settings.grading?{responseSchema:{type:'OBJECT',required:['feedback'],properties:{feedback:{type:'ARRAY',minItems:settings.grading,maxItems:settings.grading,items:{type:'OBJECT',required:['score','explanation','modelAnswer'],properties:{score:{type:'INTEGER',minimum:0,maximum:100},explanation:{type:'STRING'},modelAnswer:{type:'STRING'}}}}}}}:{}),maxOutputTokens:action==='summary'?(settings.length==='long'?32768:settings.length==='medium'?16384:4096):settings.count===20?16384:8192}})},Math.min(generationBudget(),Math.max(1000,Math.floor((deadline-Date.now()-6500)/(4-attempt)))));
+  // Each segment remembers provider overloads from earlier segments in this job.
+  const ranked=[...candidates].sort((a,b)=>(retryState.overloaded.get(a.name)||0)-(retryState.overloaded.get(b.name)||0));
+  const model=chooseModel(ranked,attempted,missing);
+  if(!model)break;
+  attempt++;attempted.set(model.name,(attempted.get(model.name)||0)+1);
+  const res=await request(base+model.name+':generateContent',{method:'POST',body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{parts:[{text},...(settings.image?[{inlineData:settings.image}]:[])]}],generationConfig:{...(/gemini-2\.5-flash/i.test(model.name)?{thinkingConfig:{thinkingBudget:0}}:{}),responseMimeType:action==='summary'?'text/plain':'application/json',...(action==='quiz'?{responseSchema:{type:'OBJECT',required:['questions'],properties:{questions:{type:'ARRAY',minItems:settings.count,maxItems:settings.count,items:{type:'OBJECT',required:['question','options','correct','explanation'],properties:{question:{type:'STRING'},options:{type:'ARRAY',minItems:4,maxItems:4,items:{type:'STRING'}},correct:{type:'INTEGER',minimum:0,maximum:3},explanation:{type:'STRING'}}}}}}}:{}),...(settings.grading?{responseSchema:{type:'OBJECT',required:['feedback'],properties:{feedback:{type:'ARRAY',minItems:settings.grading,maxItems:settings.grading,items:{type:'OBJECT',required:['score','explanation','modelAnswer'],properties:{score:{type:'INTEGER',minimum:0,maximum:100},explanation:{type:'STRING'},modelAnswer:{type:'STRING'}}}}}}}:{}),maxOutputTokens:action==='summary'?(settings.outputTokens??(settings.length==='long'?32768:settings.length==='medium'?16384:4096)):settings.count===20?16384:8192}})},Math.min(generationBudget(),settings.background?(action==='summary'&&settings.length==='long'?90000:75000):15000));
   status=res.status;
   if(res.ok){
    try{const candidate=(await res.json()).candidates?.[0];const output=candidate?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('').trim();if(!output||candidate.finishReason==='MAX_TOKENS'||(candidate.finishReason&&candidate.finishReason!=='STOP'))throw Error('incomplete');if(action==='summary'){if(!validHebrewOutput(output))console.warn('Gemini summary language warning');const repaired=await repairLanguage(output,model);if(!validHebrewOutput(repaired))throw Error('language validation');return {summary:repaired}};const parsed=JSON.parse(output.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('invalid');if(action==='quiz'&&(!Array.isArray(parsed.questions)||!parsed.questions.every(validQuestion)||parsed.questions.length!==settings.count))throw Error('quiz structure');if(!settings.image&&!validHebrewOutput(parsed))console.warn('Gemini structured language warning');const repaired=settings.image?parsed:await repairLanguage(parsed,model);if(!settings.image&&!validHebrewOutput(repaired))throw Error('language validation');if(action==='quiz'&&(!Array.isArray(repaired.questions)||!repaired.questions.every(validQuestion)||repaired.questions.length!==settings.count))throw Error('quiz structure');return repaired}catch(e){status=502;lastReason=e.message==='incomplete'?'incomplete':e.message==='quiz structure'?'quiz structure':e.message==='language validation'?'language validation':'invalid JSON';console.error('Gemini invalid response',model.name,lastReason);continue}
   }
-  if(status===404)geminiModelCache.delete(key);
+  if(status===404){geminiModelCache.delete(key);missing.add(model.name)}
   if(!res.ok){lastReason='HTTP '+status;console.error('Gemini status',status,model.name);}
   if(![404,429,500,502,503,504].includes(status))break;
-  if([500,502,503,504].includes(status)&&deadline-Date.now()>4500)await new Promise(resolve=>setTimeout(resolve,500*2**(attempt-1)));
+  if([429,500,502,503,504].includes(status)){
+   retryState.overloaded.set(model.name,(retryState.overloaded.get(model.name)||0)+1);
+   if(attempt===MAX_GEMINI_ATTEMPTS||(status===429&&attempt>=2))break;
+   const delay=retryDelay(attempt,res.headers.get('retry-after'));
+   if(delay>30000||deadline-Date.now()<delay+3000)break;
+   await sleep(delay);
+  }
  }
- fail(status===429?429:status===503?503:status===504?504:502,status===503?'Gemini עמוס או אינו זמין זמנית גם לאחר ניסיונות חוזרים. נסה שוב בעוד מספר דקות.':status===429?'מכסת Gemini מוצתה זמנית. נסה שוב מאוחר יותר.':'Gemini: '+(action==='summary'?'יצירת הסיכום':action==='quiz'?'יצירת המבחן':'יצירת התוכן')+' נכשלה ('+lastReason+'). נסה שוב.');
+ const finalStatus=status===429?429:status===503?503:status===504?504:502;
+ const message=status===503?'Gemini עמוס או אינו זמין זמנית. ניסינו שוב והחלפנו מודל כשאפשר. נסה שוב בעוד מספר דקות.':status===429?'מכסת Gemini מוצתה זמנית. נסה שוב מאוחר יותר.':status===401||status===403?'Gemini דחה את הגישה. יש לבדוק את מפתח ה-API והרשאות המודל ב-Netlify.':'Gemini: '+(action==='summary'?'יצירת הסיכום':action==='quiz'?'יצירת המבחן':'יצירת התוכן')+' נכשלה ('+lastReason+'). נסה שוב.';
+ throw Object.assign(new Error(message),{status:finalStatus,providerUnavailable:[429,500,502,503,504].includes(status)&&lastReason.startsWith('HTTP ')});
  }
  if(settings.image)fail(503,'ניתוח תמונות דורש Gemini');
  if(process.env.AI_PROVIDER!=='openai')fail(503,'ספק AI לא נתמך');
@@ -142,7 +159,7 @@ function cleanSummary(parts){
 async function generateStudyContent(action,source,settings){
  if(!settings.background||(process.env.AI_PROVIDER||'gemini')!=='gemini')return ai(action,source,settings);
  const deadline=Date.now()+240000;
- const opts={...settings,deadline};
+ const opts={...settings,deadline,retryState:{calls:0,overloaded:new Map()}};
  if((action==='quiz'||settings.kind==='open')&&settings.count>=5){
   const original=JSON.parse(source),count=settings.count,open=settings.kind==='open';
   const questions=[],modelAnswers=[],prior=(original.previousQuestions||[]).filter(q=>typeof q==='string');
@@ -159,13 +176,14 @@ async function generateStudyContent(action,source,settings){
     questions.push(q);if(open)modelAnswers.push(answer);
    }
   };
-  const parts=await parallelParts(Array.from({length:count/5},(_,i)=>i),i=>make(i,5).catch(e=>{console.warn('Quiz batch failed',i,e.message);return null}));
+  const batchFailure=e=>{if(e.providerUnavailable||[429,503,504].includes(e.status))throw e;console.warn('Quiz batch failed',e.message);return null};
+  const parts=await parallelParts(Array.from({length:count/5},(_,i)=>i),i=>make(i,5).catch(batchFailure));
   for(const part of parts)accept(part,true);
   // Prefer fresh questions; on limited material allow prior-test overlap, never duplicates within this test.
   for(let round=0;questions.length<count&&round<3&&deadline-Date.now()>10000;round++){
    const missing=count-questions.length;
    const sizes=Array.from({length:Math.ceil(missing/5)},(_,i)=>Math.min(5,missing-i*5));
-   const extra=await parallelParts(sizes,(n,i)=>make(count/5+round*4+i,n).catch(e=>{console.warn('Quiz refill failed',e.message);return null}));
+   const extra=await parallelParts(sizes,(n,i)=>make(count/5+round*4+i,n).catch(batchFailure));
    for(const part of extra)accept(part,round===0);
    if(round>=1)for(const part of parts)accept(part,false);
   }
@@ -186,7 +204,7 @@ async function generateStudyContent(action,source,settings){
    if(material.trim())groups.push({material,i});
   }
   const target=settings.length==='long'?'1250–2500':'1000–1500';
-  const parts=await parallelParts(groups,({material,i})=>ai(action,material,{...opts,task:'החזר JSON עם summary כמחרוזת בעברית. סכם את מקטע '+(i+1)+' מתוך '+count+' בלבד. יעד '+target+' מילים כאשר החומר מספיק עשיר. שמור הגדרות, דוגמאות, נוסחאות וכותרות. אל תמציא מידע ואל תחזור על תוכן כדי להאריך.'}));
+  const parts=await parallelParts(groups,({material,i})=>ai(action,material,{...opts,outputTokens:settings.length==='long'?16384:8192,task:'החזר JSON עם summary כמחרוזת בעברית. סכם את מקטע '+(i+1)+' מתוך '+count+' בלבד. יעד '+target+' מילים כאשר החומר מספיק עשיר. שמור הגדרות, דוגמאות, נוסחאות וכותרות. אל תמציא מידע ואל תחזור על תוכן כדי להאריך.'}));
   return {summary:cleanSummary(parts.map(p=>p.summary))};
  }
  const result=await ai(action,source,opts);

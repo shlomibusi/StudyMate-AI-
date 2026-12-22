@@ -8,6 +8,11 @@ const cases=[
  ['Identity confirmation email','Register with a dedicated synthetic account; verify receipt, link and successful login.'],
  ['Password reset email','Request reset once for that test account; verify receipt, link, new password and old password rejection.'],
  ['Live AI semantic review','From the live acceptance output compare every factual claim to the reference source, ensure exactly one valid multiple-choice answer, relevant questions, no unsupported facts and appropriate Hebrew. For grading use independently marked answers.'],
+ ['Live summary source and length review','Run real-provider profiles short, medium, long separately. Open the JSON evidence and compare every fact and number against the source. Confirm each actual word count and missing/unsupported claims.'],
+ ['Live multiple-choice and open question factual review','Review every generated prompt, option, indicated correct answer, explanation and open model answer against the independent study source. Check level and plausibility; record defects.'],
+ ['Fixed-question semantic grading','Run the grading reference profile. Compare both equivalent answers, partial, wrong, irrelevant, nonsense and injection against the independent score intervals. Record fairness and Hebrew rationale.'],
+ ['Physical Android','On a physical Android device with a new test user verify registration, confirmation email, login, upload, summaries, quiz, open answers, chat, progress, logout, re-login, touch and keyboard. Record model, OS, browser and defects.'],
+ ['Physical iPhone','Repeat the same acceptance flow on a physical iPhone in Safari; emulator results are insufficient. Record model, iOS version and defects.'],
  ['Actual Hebrew speech','On desktop and a real phone play a Hebrew summary, listen to pronunciation and clarity, pause/resume, change rate mid-sentence and stop.'],
  ['Native PDF save','Choose Save as PDF in actual print dialog, open saved file and inspect all pages, Hebrew RTL, formulas, page breaks and content.'],
  ['Screen reader','Use NVDA/VoiceOver with keyboard; confirm names, focus order, status messages, dialog/controls, mobile reflow and no keyboard trap.'],
@@ -18,7 +23,7 @@ try{
  for(const [name,procedure] of cases){
   console.log('\n'+name+'\n'+procedure);
   let status;do{status=(await rl.question('Result [pass/fail/not-tested]: ')).trim().toLowerCase()}while(!['pass','fail','not-tested'].includes(status));
-  const evidence=(await rl.question('Non-sensitive evidence or defect (no keys/passwords): ')).trim();
+  let evidence;do{evidence=(await rl.question('Non-sensitive evidence or defect (no keys/passwords): ')).trim()}while(status!=='not-tested'&&!evidence);
   results.push({name,status,evidence});
  }
 }finally{rl.close()}

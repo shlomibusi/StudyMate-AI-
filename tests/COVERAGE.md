@@ -55,3 +55,39 @@ server line coverage remained 100%, branch coverage 88.77%, and function
 coverage 91.26%. A clean client build produced the same 29 files with matching
 SHA-256 checksums before and after the directory migration. Browser and live
 deployment verification are separate from these local checks.
+
+## Expanded resilience and independent reference acceptance
+
+Verified locally on Node 24 after the client/server migration:
+
+| Metric | Previous | Expanded |
+| --- | ---: | ---: |
+| Unit/integration tests passed | 95 | 127 |
+| Failed/skipped offline tests | 0 | 0 |
+| Server line coverage | 100.00% | 100.00% |
+| Server branch coverage | 88.77% | 90.53% |
+| Server function coverage | 91.26% | 94.12% |
+| Bounded local load scenarios passed | 2 | 2 |
+
+The client build succeeded. The existing browser matrix must be rerun in CI
+for this revision. A read-only production smoke against the configured Netlify
+URL also passed (published UI, schema health response, anonymous session and
+unauthenticated API rejection). This does not exercise authenticated storage,
+email or live Gemini.
+
+The expanded suite adds offline AI failure/recovery and independent rubric
+checks. The real-Gemini reference runner was discovered and its consent gate
+verified; actual generation was **not run** without a privately configured
+free-tier key. The authenticated live suite was discovered by Playwright but
+was **not run** without a verified dedicated empty account. Physical-device
+and real-email procedures are recorded separately as not tested until performed.
+
+### Follow-up: automatic recovery from Gemini overload
+
+All 138 unit/integration tests passed locally, with no failures or skips.
+Server coverage: 100.00% lines, 91.58% branches, 95.28% functions.
+Both local load scenarios and the client build passed. Eleven additional
+automated tests exercise fallback, increasing delays, Retry-After,
+authorization errors, stale models and bounded retry budgets. The new behavior
+was verified with controlled simulated provider errors, not a live Gemini
+outage or an authenticated production account.

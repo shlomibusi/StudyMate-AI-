@@ -65,7 +65,7 @@ The GitHub workflow runs offline server coverage, local concurrency, Chromium de
 
 ### Explicit opt-in for real deployment tests
 
-The default CI and `test:all` do not run these commands. The read-only production smoke can also be selected during manual workflow dispatch. The owner must confirm the Gemini project is on the free tier and no paid billing is enabled before opting into live AI. Netlify requests may use hosting credits. Use a verified **dedicated synthetic** test account, not an ordinary user's account. Do not commit credentials or include them in screenshots, reports or console output. The production test performs four read-only requests; no AI is invoked. Live browser tests create and clean up one uniquely named synthetic document; the optional AI path invokes up to four application jobs sequentially, with no test retries (the server may make multiple provider calls within a job). Stop on errors/quota exhaustion. Never run load tests against production.
+The default CI and `test:all` do not run these commands. The read-only production smoke can also be selected during manual workflow dispatch. The owner must confirm the Gemini project is on the free tier and no paid billing is enabled before opting into live AI. Netlify requests may use hosting credits. Use a verified **dedicated synthetic** test account, not an ordinary user's account. Do not commit credentials or include them in screenshots, reports or console output. The production test performs four read-only requests; no AI is invoked. Live browser tests create and clean up one uniquely named synthetic document; the optional AI path invokes a single selected profile with at most three application jobs sequentially, with no test retries (the server may make multiple provider calls within a job). Stop on errors/quota exhaustion. Never run load tests against production.
 
 Example Windows CMD environment settings:
 
@@ -75,7 +75,7 @@ set STUDYMATE_LIVE_URL=https://studymate-ai-ghq4.netlify.app
 npm run test:production
 ```
 
-For authenticated live storage and Identity verification, additionally set `STUDYMATE_DEDICATED_TEST_ACCOUNT=YES`, `STUDYMATE_TEST_EMAIL` and `STUDYMATE_TEST_PASSWORD` locally in your session (use a dedicated verified test account). Then run `npm run test:live`. Set `STUDYMATE_RUN_LIVE_AI=YES` **only** if deliberately opting into actual Gemini calls; the test writes synthetic summary, questions and chat artifacts for human review. Clear those environment variables after the run. Email receipt, reset links, real speaker audio, native PDF saving, screen reader behavior and factual quality need human verification via `npm run test:manual`. No tests on unpaid/authorized services are enabled automatically; missing consent explicitly skips the live suites.
+For authenticated live storage and Identity verification, additionally set `STUDYMATE_DEDICATED_TEST_ACCOUNT=YES`, `STUDYMATE_TEST_EMAIL` and `STUDYMATE_TEST_PASSWORD` locally in your session (use a dedicated verified test account). Then run `npm run test:live`. Set `STUDYMATE_RUN_LIVE_AI=YES` and `STUDYMATE_GEMINI_FREE_TIER=YES` **only** if deliberately opting into actual Gemini calls; choose a single profile as documented below; the test writes synthetic summary, questions and chat artifacts for human review. Clear those environment variables after the run. Email receipt, reset links, real speaker audio, native PDF saving, screen reader behavior and factual quality need human verification via `npm run test:manual`. No tests on unpaid/authorized services are enabled automatically; missing consent explicitly skips the live suites.
 
 ### Metrics and limitations
 Coverage must be reported separately from test pass rate. Passing a mocked AI regression is not proof of factual correctness in live AI. Generated browser PDF bytes are parsed in Chromium; actual OS print saving remains manual. The screen-reader checklist verifies perceptual accessibility that DOM assertions cannot prove.
@@ -85,3 +85,94 @@ Firefox returned the correct WebP attachment from the authenticated endpoint but
 ### Local HTTPS and Secure sessions
 The isolated E2E server uses HTTPS on localhost with a fresh, self-signed, short-lived certificate generated in memory on every start. This reproduces production's Secure, HttpOnly, SameSite=Strict session behavior across Chromium, Firefox and WebKit. Playwright accepts the self-signed certificate only in the isolated E2E configuration; the live deployment configuration retains normal TLS verification. No certificate or private key is committed or used by the application. Do not remove the Secure cookie attribute to accommodate HTTP tests.
 
+
+## Independent AI reference acceptance (opt-in)
+
+The added offline resilience matrix covers HTTP 429, 500, 503 and 504,
+truncated output and (for Hebrew learning features) unrepaired mixed-script
+output for quizzes, open questions, grading, chat and OCR. It checks that no
+partial output is saved, and that a later successful request can recover.
+Quota, unavailable and timed-out question batches stop rather than launching
+refill requests. These are controlled simulations, not a claim about live
+Gemini reliability.
+
+The new `test:gemini-reference` runs the actual application server handlers
+against real Gemini, with an isolated PGlite database, synthetic user and
+in-memory Blobs. It requires **three explicit local environment variables** and
+a profile. Never put a real key into Git, logs, screenshots or chat. Configure
+it privately in your terminal from the free-tier project. The suite uses only
+the selected profile and hard-caps provider generation requests. The cap is
+not a promise about third-party billing; verify the project has no paid billing
+first. The suite never runs in CI or `npm run test:all`.
+
+Windows PowerShell:
+
+```powershell
+$env:STUDYMATE_LIVE_CONFIRM = "I_ACCEPT_LIVE_REQUESTS"
+$env:STUDYMATE_GEMINI_FREE_TIER = "YES"
+$secureKey = Read-Host "Gemini API key (dedicated free-tier project)" -AsSecureString
+$env:STUDYMATE_LIVE_GEMINI_KEY = [System.Net.NetworkCredential]::new("", $secureKey).Password
+$env:STUDYMATE_LIVE_PROFILE = "grading"
+npm run test:gemini-reference
+Remove-Item Env:STUDYMATE_LIVE_GEMINI_KEY
+```
+
+Choose one profile per run:
+
+| Profile | Actual assertions | Maximum generation calls |
+|---|---|---:|
+| short | Real 500–800 words, Hebrew, persistence | 3 |
+| medium | Real 2000–3000 words, Hebrew, persistence | 6 |
+| long | Real 5000–10000 words, Hebrew, persistence | 12 |
+| practice | Distinct MC/open questions, structures, server grade and answer history, saved output for factual review | 9 |
+| grading | Same fixed question, two equivalent independently written answers, partial/wrong/irrelevant/nonsense/injection responses, score range, equivalence tolerance, persistence | 6 |
+| chat | Known source fact and explicit missing fact, Hebrew | 6 |
+| ocr | Real printed text with known reference values | 3 |
+
+The long sample is a fictional lab chapter with 100 independently identifiable
+records and more than 10,000 words. This allows actual word-count verification
+without forcing an AI to pad a very short source. Examine generated summary,
+questions, explanations and OCR against the included source as a separate human
+factual review. The report is saved in `tests/results/live-gemini-<profile>.json`;
+the automated pass never marks manual factual review as passed. The grading
+profile deliberately seeds the same question into an isolated test database to
+compare two equivalent responses fairly; it is **not** a generated quiz.
+
+For the deployed application, `npm run test:live` requires the dedicated,
+verified, **empty** test account and the explicit live consent documented
+above. Without AI opt-in it uploads a synthetic TXT, verifies exact text,
+listing and original bytes, then deletes it and verifies the document and
+download no longer exist. To invoke the deployed Gemini, set
+`STUDYMATE_RUN_LIVE_AI=YES`, `STUDYMATE_GEMINI_FREE_TIER=YES`, and choose exactly
+one of `short`, `medium`, `long`, `practice`, `chat`, or `ocr` in
+`STUDYMATE_LIVE_PROFILE`. The deployed practice profile also submits both
+question types and verifies recorded progress. The isolated real-provider
+grading profile above is the separate semantic benchmark. The deployed
+suite never clears history unless every score belongs to this specific run,
+and never deletes other documents. A network interruption can leave test-only
+records; inspect the dedicated account before running again. The server may
+make its own bounded retries. No production load test is performed.
+
+For live signup/reset mail and actual Android/iPhone devices, run
+`npm run test:manual`, carry out each procedure, and save only genuine
+observations. Report `not-tested` when a physical device or mailbox is
+unavailable. A simulated phone browser does not count as a physical device.
+
+### Gemini overload recovery (HTTP 503)
+
+Generation requests now try up to four times on transient provider errors,
+with increasing jittered waits (approximately 1, 2 and 4 seconds, or a
+longer provider Retry-After where there is enough time). The configured
+model remains preferred, but another available Flash model is tried when
+appropriate. Permanent permission errors are not retried; quota exhaustion
+is limited to two attempts. A shared maximum of 12 generation requests per
+job (including language repair) avoids repeated refill storms. A provider
+outage aborts the failed question batch rather than saving a partial quiz.
+Longer requested summary variants still use their original word targets;
+per-segment output token ceilings are reduced to avoid reserving the whole
+document's token budget independently for every segment. The generation
+deadline is retained, and the UI never claims success without saved output.
+
+The deterministic provider tests demonstrate recovery, model fallback,
+backoff, Retry-After, quota/permission failure, job budgets and persistence.
+They do not guarantee capacity when every available model is overloaded.
