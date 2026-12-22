@@ -91,3 +91,20 @@ automated tests exercise fallback, increasing delays, Retry-After,
 authorization errors, stale models and bounded retry budgets. The new behavior
 was verified with controlled simulated provider errors, not a live Gemini
 outage or an authenticated production account.
+
+### Explicit model matrix and independent factual review
+
+A local offline rerun on Node 24 passed **148/148** unit/integration tests,
+with no failures or skips. Server coverage: 100.00% lines, 91.83%–92.06% branches across two local reruns
+and 95.28% functions. Both local load scenarios and the client build passed.
+The new tests exercise the outbound model allowlist, budget and hard stop after
+real-provider quota/credential errors (using fake transport), independent
+closed-world checks, human review completeness, and actual server wiring
+through a simulated primary 503 and synthetic fallback provider response.
+Production application code is unchanged.
+
+The optional live reference profiles and matrix still require the owner's
+private free-tier key and verified exact model IDs. Running without consent
+skips the live suite. No real provider requests were made during this revision;
+factual review and actual outage observation remain unverified. The offline
+checks never assert that a real 503 occurred or that every AI claim is correct.

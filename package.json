@@ -18,7 +18,9 @@
     "test:client-coverage": "node tests/support/client-coverage-report.mjs",
     "test:frontend-coverage": "npm run test:client-coverage",
     "test:manual": "node tests/live/manual-acceptance.mjs",
-    "test:gemini-reference": "node --experimental-test-module-mocks --test tests/live/gemini-reference.test.mjs"
+    "test:gemini-reference": "node --experimental-test-module-mocks --test tests/live/gemini-reference.test.mjs",
+    "test:gemini-matrix": "node tests/live/gemini-matrix.mjs",
+    "test:gemini-review": "node tests/live/review-gemini-evidence.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
