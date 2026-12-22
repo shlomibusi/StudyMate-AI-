@@ -91,5 +91,8 @@ tests/
 - `npm run test:load` — בדיקת עבודה מקבילית מבודדת.
 - `npm run test:cross-browser` — Firefox ו-WebKit לאחר התקנת הדפדפנים.
 - `npm run test:manual` — תיעוד בדיקות קבלה אנושיות.
+- `npm run test:gemini-reference` — בדיקת Gemini אמיתי מול חומר ייחוס, רק לאחר אישור המסלול החינמי ובחירה מפורשת של מודל.
+- `npm run test:gemini-matrix` — השוואה מוגבלת בין מודלים מאושרים, ללא הרצה אוטומטית.
+- `npm run test:gemini-review -- <report.json>` — סקירת נכונות עובדתית של תוצרים, שאלות ותשובות מול חומר המקור ללא קריאות AI נוספות.
 - בדיקות הענן וה-AI החי הן בהפעלה מפורשת בלבד. ראו [מדריך הבדיקות](tests/README.md).
 

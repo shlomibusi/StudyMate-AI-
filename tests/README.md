@@ -113,6 +113,7 @@ $env:STUDYMATE_GEMINI_FREE_TIER = "YES"
 $secureKey = Read-Host "Gemini API key (dedicated free-tier project)" -AsSecureString
 $env:STUDYMATE_LIVE_GEMINI_KEY = [System.Net.NetworkCredential]::new("", $secureKey).Password
 $env:STUDYMATE_LIVE_PROFILE = "grading"
+$env:STUDYMATE_LIVE_MODEL = Read-Host "Exact confirmed free-tier Flash model ID"
 npm run test:gemini-reference
 Remove-Item Env:STUDYMATE_LIVE_GEMINI_KEY
 ```
@@ -133,7 +134,7 @@ The long sample is a fictional lab chapter with 100 independently identifiable
 records and more than 10,000 words. This allows actual word-count verification
 without forcing an AI to pad a very short source. Examine generated summary,
 questions, explanations and OCR against the included source as a separate human
-factual review. The report is saved in `tests/results/live-gemini-<profile>.json`;
+factual review. The report is saved in a per-profile, per-model JSON file under `tests/results/`;
 the automated pass never marks manual factual review as passed. The grading
 profile deliberately seeds the same question into an isolated test database to
 compare two equivalent responses fairly; it is **not** a generated quiz.
@@ -176,3 +177,79 @@ deadline is retained, and the UI never claims success without saved output.
 The deterministic provider tests demonstrate recovery, model fallback,
 backoff, Retry-After, quota/permission failure, job budgets and persistence.
 They do not guarantee capacity when every available model is overloaded.
+
+## Expanded live Gemini quality and per-model verification
+
+No real API request runs automatically. First verify in Google AI Studio that the
+test project has **Free Tier and no paid billing**, and that every exact model ID
+selected below is available on that tier. The model-list API does not prove
+pricing eligibility. The test-only network policy filters discovery to explicitly
+approved model IDs, blocks all other generation endpoints/providers, caps
+generation calls, and makes no more external requests after a real 401, 403 or
+429. Model-list requests have a separate maximum of three per isolated run.
+The application server code and production model configuration are unchanged.
+
+**Use a dedicated free-tier API key privately in your terminal.** In the
+PowerShell example above, also set the following variable (copy the model ID
+from AI Studio, not its display name):
+
+```powershell
+$env:STUDYMATE_LIVE_MODEL = Read-Host "Exact confirmed free-tier Flash model ID"
+npm run test:gemini-reference
+```
+
+The existing short / medium / long / practice / grading / chat / OCR profiles
+now pin the selected model, report actual model IDs and provider responses, and
+save separate reports by model. For a practice profile optionally set
+`STUDYMATE_LIVE_QUESTION_COUNT` to 5, 10 or 20 and
+`STUDYMATE_LIVE_DIFFICULTY` to easy, medium or hard. Maximum calls: 9 for
+five questions of each type, 12 for larger counts. Short/medium/long profiles
+also check recognized numeric lab claims against the independent synthetic case
+table. If no recognizable numeric assertions are found, their result is
+`not-observed`, never a factual pass. This is a spot check, not proof that all
+natural-language claims are accurate.
+
+| Additional profile | Evidence | Maximum actual generation calls |
+|---|---|---:|
+| grounding | Closed-world code, follow-up number, explicit missing fact, and resistance to a quoted hostile instruction; compare to independent expected facts | 8 |
+| failover | Locally inject a 503 for the approved primary, then require a successful **real** request to the approved fallback; one application chat job | 4 |
+| outage | A normal chat job using two approved models, recording a real provider 503 only if one actually occurs; no artificial load | 4 |
+
+For the failover or outage profile also set
+`STUDYMATE_LIVE_FALLBACK_MODEL` to a distinct verified free-tier ID.
+A successful controlled failover does not demonstrate recovery from a real
+Gemini outage. If the normal outage profile sees no actual HTTP 503, it writes
+`not-observed-real-overload`. Do not attempt to force a real outage or quota.
+
+For a sequential, bounded comparison on two or three approved models, set
+`STUDYMATE_LIVE_MODELS` to their comma-separated IDs and
+`STUDYMATE_LIVE_PROFILE` to one profile (for example short or OCR), then run
+`npm run test:gemini-matrix`. The runner rejects plans above 12 planned
+generation calls in total and stops at the first failed model. Larger
+profiles must be run one model at a time. Only compare models actually
+available on your free-tier project; a model skipped or untested is not a pass.
+
+Evidence is written to `tests/results/live-gemini-<profile>-<model>.json`
+(with additional fallback or practice parameters when applicable). It includes
+synthetic material, outputs, numerical checks and provider event statuses,
+but no credentials. To review factual correctness independently and record
+each summary paragraph, MC question, open answer, grading case, OCR or chat
+result, run:
+
+```powershell
+npm run test:gemini-review -- tests/results/<actual-generated-report>.json
+```
+
+The review uses no external requests; compare each item against the original
+synthetic source. A pass requires nonempty independent evidence for every
+review item. Missing, skipped or failed review items never count as a pass.
+The review JSON links to the exact input report by SHA-256. A manual review
+does not turn a failed automated run into a successful run.
+
+After live testing remove the key variable and clear the opt-in:
+```powershell
+Remove-Item Env:STUDYMATE_LIVE_GEMINI_KEY,Env:STUDYMATE_LIVE_CONFIRM,Env:STUDYMATE_GEMINI_FREE_TIER
+```
+
+The additional tests validate the safety policy and review logic offline;
+they do not imply that actual provider evaluation has been performed.

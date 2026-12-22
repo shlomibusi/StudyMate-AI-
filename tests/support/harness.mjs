@@ -5,6 +5,7 @@ import {readdir,readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import * as nativeTimers from 'node:timers/promises';
+import {createLiveGeminiPolicy} from './live-gemini-policy.mjs';
 
 export const ORIGIN='https://studymate.test';
 export const PASSWORD='Test-only-password-123';
@@ -16,14 +17,14 @@ const clone=value=>structuredClone(value);
 const json=(data,status=200)=>Response.json(data,{status});
 const candidate=text=>json({candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]});
 const hebrewQuestion=(n)=>'מהו המושג הלימודי מספר '+n+'?';
-export async function createHarness({liveGeminiKey=null,liveGeminiBudget=0}={}){
+export async function createHarness({liveGeminiKey=null,liveGeminiBudget=0,liveGeminiModels=[],simulatePrimary503=false,liveGeminiTransport=null}={}){
  const nativeFetch=globalThis.fetch.bind(globalThis);
- let providerRequests=0,modelListings=0;
- if(liveGeminiKey&&(
-   process.env.STUDYMATE_LIVE_CONFIRM!=='I_ACCEPT_LIVE_REQUESTS'||
-   process.env.STUDYMATE_GEMINI_FREE_TIER!=='YES'||
-   !Number.isInteger(liveGeminiBudget)||liveGeminiBudget<1||liveGeminiBudget>12
- ))throw Error('Live Gemini requires explicit consent, confirmed free tier and bounded budget');
+ const livePolicy=liveGeminiKey?createLiveGeminiPolicy({
+  key:liveGeminiKey,budget:liveGeminiBudget,models:liveGeminiModels,
+  confirmed:process.env.STUDYMATE_LIVE_CONFIRM==='I_ACCEPT_LIVE_REQUESTS',
+  freeTier:process.env.STUDYMATE_GEMINI_FREE_TIER==='YES',
+  transport:liveGeminiTransport||nativeFetch,simulatePrimary503
+ }):null;
  const db=new PGlite();
  await db.waitReady;
  for(const file of (await readdir(migrations)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(file,migrations),'utf8'));
@@ -37,6 +38,7 @@ export async function createHarness({liveGeminiKey=null,liveGeminiBudget=0}={}){
  delete process.env.NETLIFY_DEV;
  process.env.CONTEXT='production';
  delete process.env.REVIEW_ID;delete process.env.BRANCH;delete process.env.GEMINI_MODEL;
+ if(livePolicy)process.env.GEMINI_MODEL=livePolicy.selected[0];
  const sql=(strings,...values)=>{
   const statement=strings.reduce((a,p,i)=>a+(i?'$'+i:'')+p,'');
   return {statement,values,then(resolve,reject){return db.query(statement,values).then(r=>r.rows).then(resolve,reject)}};
@@ -61,23 +63,13 @@ export async function createHarness({liveGeminiKey=null,liveGeminiBudget=0}={}){
  const fetchMock=mock.method(globalThis,'fetch',async (input,opts={})=>{
   const url=new URL(String(input));
   if(url.hostname==='api.openai.com'){
+   assert.ok(!livePolicy,'Live tests may not contact alternate providers');
    assert.equal(opts.headers.Authorization,'Bearer offline-openai-test-key');
    assert.ok(state.openAiResponse,'Unexpected OpenAI call');
    return state.openAiResponse.clone();
   }
   if(url.hostname==='generativelanguage.googleapis.com'){
-   if(liveGeminiKey){
-    // Only the real Gemini provider is allowed out; all user, DB, Identity and Blob data stay synthetic.
-    assert.equal(opts.headers['x-goog-api-key']===liveGeminiKey,true,'Unexpected provider credential');
-    if(url.pathname.endsWith('/models')){
-     if(++modelListings>3)throw Error('Gemini model-list budget exceeded');
-    }else{
-     assert.ok(url.pathname.endsWith(':generateContent'));
-     if(providerRequests>=liveGeminiBudget)throw Error('Gemini request budget exhausted');
-     providerRequests++;
-    }
-    return nativeFetch(input,opts);
-   }
+   if(livePolicy)return livePolicy.send(input,opts);
    assert.equal(opts.headers['x-goog-api-key'],PRIVATE_KEY,'Only fake credential may be sent');
    if(url.pathname.endsWith('/models'))return json({models:state.models.map(name=>({name,supportedGenerationMethods:['generateContent']}))});
    assert.ok(url.pathname.endsWith(':generateContent'));
@@ -157,7 +149,7 @@ export async function createHarness({liveGeminiKey=null,liveGeminiBudget=0}={}){
   return id;
  }
  async function close(){fetchMock.mock.restore();mock.restoreAll();for(const key of ['AI_PROVIDER','GEMINI_API_KEY','GEMINI_LOCAL_API_KEY','NETLIFY_DEV','CONTEXT','REVIEW_ID','BRANCH','GEMINI_MODEL']){if(savedEnv[key]===undefined)delete process.env[key];else process.env[key]=savedEnv[key];}await db.close();}
- return {db,stores,state,calls,identities,recovery,request,signup,providerLogin,login,upload,job,dispatch,handler,background,legacyBackground,legacyStatus,close,get providerRequests(){return providerRequests}};
+ return {db,stores,state,calls,identities,recovery,request,signup,providerLogin,login,upload,job,dispatch,handler,background,legacyBackground,legacyStatus,close,get providerRequests(){return livePolicy?.calls??0},get providerEvents(){return livePolicy?.events??[]}};
 }
 export async function expectJson(response,status){
  assert.equal(response.status,status,await response.clone().text());
