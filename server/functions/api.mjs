@@ -159,13 +159,14 @@ async function generateStudyContent(action,source,settings){
     questions.push(q);if(open)modelAnswers.push(answer);
    }
   };
-  const parts=await parallelParts(Array.from({length:count/5},(_,i)=>i),i=>make(i,5).catch(e=>{console.warn('Quiz batch failed',i,e.message);return null}));
+  const batchFailure=e=>{if([429,503,504].includes(e.status))throw e;console.warn('Quiz batch failed',e.message);return null};
+  const parts=await parallelParts(Array.from({length:count/5},(_,i)=>i),i=>make(i,5).catch(batchFailure));
   for(const part of parts)accept(part,true);
   // Prefer fresh questions; on limited material allow prior-test overlap, never duplicates within this test.
   for(let round=0;questions.length<count&&round<3&&deadline-Date.now()>10000;round++){
    const missing=count-questions.length;
    const sizes=Array.from({length:Math.ceil(missing/5)},(_,i)=>Math.min(5,missing-i*5));
-   const extra=await parallelParts(sizes,(n,i)=>make(count/5+round*4+i,n).catch(e=>{console.warn('Quiz refill failed',e.message);return null}));
+   const extra=await parallelParts(sizes,(n,i)=>make(count/5+round*4+i,n).catch(batchFailure));
    for(const part of extra)accept(part,round===0);
    if(round>=1)for(const part of parts)accept(part,false);
   }
