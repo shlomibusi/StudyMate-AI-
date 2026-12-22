@@ -33,7 +33,7 @@ for(const [length,parts,min,max,target] of [['short',1,500,800,'500–800'],['me
   // Parallel calls can arrive out of order; compare source segments by their requested index.
   received.sort((a,b)=>Number(a.task.match(/מקטע (\d+)/)?.[1]||1)-Number(b.task.match(/מקטע (\d+)/)?.[1]||1));
   assert.equal(received.map(c=>c.source).join(''),source);
-  for(const c of received){assert.ok(c.task.includes(target));assert.match(c.task,/על סמך החומר בלבד/);assert.equal(c.config.maxOutputTokens,{short:4096,medium:16384,long:32768}[length])}
+  for(const c of received){assert.ok(c.task.includes(target));assert.match(c.task,/על סמך החומר בלבד/);assert.equal(c.config.maxOutputTokens,{short:4096,medium:8192,long:16384}[length])}
   assert.ok(words(r.data.summary)>=min&&words(r.data.summary)<=max,'fixture word count within requested range');
   const d=await j(get('document',s,id));assert.equal(d.versions.find(v=>v.variant===length).body,r.data.summary);
  });

@@ -4,6 +4,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {readdir,readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
+import * as nativeTimers from 'node:timers/promises';
 
 export const ORIGIN='https://studymate.test';
 export const PASSWORD='Test-only-password-123';
@@ -27,7 +28,8 @@ export async function createHarness({liveGeminiKey=null,liveGeminiBudget=0}={}){
  await db.waitReady;
  for(const file of (await readdir(migrations)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(file,migrations),'utf8'));
  const stores=new Map(), identities=new Map(), recovery=new Map(), calls=[];
- const state={aiStatus:null,aiMalformed:false,blobFailure:false,aiOverride:null,jobWriteFailure:false,openAiResponse:null};
+ const state={aiStatus:null,aiMalformed:false,blobFailure:false,aiOverride:null,jobWriteFailure:false,openAiResponse:null,models:['models/gemini-test-flash'],retryDelays:[]};
+ if(!liveGeminiKey)mock.module('node:timers/promises',{namedExports:{...nativeTimers,setTimeout:async delay=>{state.retryDelays.push(delay)}}});
  const savedEnv={...process.env};
  process.env.AI_PROVIDER='gemini';
  process.env.GEMINI_API_KEY=liveGeminiKey||PRIVATE_KEY;
@@ -77,14 +79,14 @@ export async function createHarness({liveGeminiKey=null,liveGeminiBudget=0}={}){
     return nativeFetch(input,opts);
    }
    assert.equal(opts.headers['x-goog-api-key'],PRIVATE_KEY,'Only fake credential may be sent');
-   if(url.pathname.endsWith('/models'))return json({models:[{name:'models/gemini-test-flash',supportedGenerationMethods:['generateContent']}]});
+   if(url.pathname.endsWith('/models'))return json({models:state.models.map(name=>({name,supportedGenerationMethods:['generateContent']}))});
    assert.ok(url.pathname.endsWith(':generateContent'));
    const payload=JSON.parse(opts.body);
    const task=payload.systemInstruction.parts[0].text;
    const inputText=payload.contents[0].parts[0].text;
    const cfg=payload.generationConfig;
    const parsed=(()=>{try{return JSON.parse(inputText)}catch{return {}}})();
-   const call={task,input:parsed,source:inputText,config:cfg,image:payload.contents[0].parts[1]?.inlineData?.mimeType};
+   const call={model:url.pathname.split('/').at(-1).replace(':generateContent',''),task,input:parsed,source:inputText,config:cfg,image:payload.contents[0].parts[1]?.inlineData?.mimeType};
    calls.push(call);
    const override=await state.aiOverride?.(call);
    if(override instanceof Response)return override;

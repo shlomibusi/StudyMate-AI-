@@ -157,3 +157,22 @@ For live signup/reset mail and actual Android/iPhone devices, run
 `npm run test:manual`, carry out each procedure, and save only genuine
 observations. Report `not-tested` when a physical device or mailbox is
 unavailable. A simulated phone browser does not count as a physical device.
+
+### Gemini overload recovery (HTTP 503)
+
+Generation requests now try up to four times on transient provider errors,
+with increasing jittered waits (approximately 1, 2 and 4 seconds, or a
+longer provider Retry-After where there is enough time). The configured
+model remains preferred, but another available Flash model is tried when
+appropriate. Permanent permission errors are not retried; quota exhaustion
+is limited to two attempts. A shared maximum of 12 generation requests per
+job (including language repair) avoids repeated refill storms. A provider
+outage aborts the failed question batch rather than saving a partial quiz.
+Longer requested summary variants still use their original word targets;
+per-segment output token ceilings are reduced to avoid reserving the whole
+document's token budget independently for every segment. The generation
+deadline is retained, and the UI never claims success without saved output.
+
+The deterministic provider tests demonstrate recovery, model fallback,
+backoff, Retry-After, quota/permission failure, job budgets and persistence.
+They do not guarantee capacity when every available model is overloaded.

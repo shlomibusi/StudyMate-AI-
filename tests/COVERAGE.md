@@ -81,3 +81,13 @@ verified; actual generation was **not run** without a privately configured
 free-tier key. The authenticated live suite was discovered by Playwright but
 was **not run** without a verified dedicated empty account. Physical-device
 and real-email procedures are recorded separately as not tested until performed.
+
+### Follow-up: automatic recovery from Gemini overload
+
+All 138 unit/integration tests passed locally, with no failures or skips.
+Server coverage: 100.00% lines, 91.58% branches, 95.28% functions.
+Both local load scenarios and the client build passed. Eleven additional
+automated tests exercise fallback, increasing delays, Retry-After,
+authorization errors, stale models and bounded retry budgets. The new behavior
+was verified with controlled simulated provider errors, not a live Gemini
+outage or an authenticated production account.

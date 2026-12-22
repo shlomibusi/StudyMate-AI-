@@ -44,7 +44,7 @@ for(const kind of scenarios){
    if(kind==='ocr'){assert.equal(failed.status,status===500?502:status);assert.match((await failed.json()).error,/Gemini/)}
    else{assert.equal(failed.done,true);assert.equal(failed.ok,false);assert.match(failed.data.error,/Gemini|לא הצלחנו/)}
    assert.ok(h.calls.length>before);
-   if(status!==500){assert.equal(h.calls.length-before,2,'No additional question refill calls after an availability failure');}
+   assert.equal(h.calls.length-before,status===429?2:4,'No additional question refill calls after an availability failure');
    assert.deepEqual(await counts(s,id),initial);
    h.state.aiStatus=null;
    const recovered=await run();
